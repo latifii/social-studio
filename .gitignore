@@ -1,0 +1,32 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+.turbo/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Studio runtime data & backups
+data/
+backups/
+
+# OS & logs
+*.log
+.DS_Store
+Thumbs.db
+
+# Large binary media & existing Episode 01 artifacts (kept locally, not in Git)
+episodes/**/assets/
+episodes/**/audio/
+episodes/**/out/
+preview/
+remotion/public/assets/
+remotion/public/audio/
+remotion/public/music/
+remotion/public/sfx/
+*.mp4
+*.wav
+*.m4a
+*.mp3

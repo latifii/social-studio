@@ -1,0 +1,75 @@
+{
+  "skills": {
+    "animated-chart": {
+      "commit": "229022ebca76972e119e36ada23a1648d51665ab",
+      "computedHash": "bf7f8644e66c3f9101d582642fb21b4c409011144741784323e7fb946c25a077",
+      "skillPath": "skills/animated-chart/SKILL.md",
+      "source": "charlie947/motion-graphics-skills",
+      "sourceType": "github"
+    },
+    "ffmpeg": {
+      "commit": "7a061917e7fa076a273d272ebdec5d771b5c06dd",
+      "computedHash": "8eb6151a44cc631404ab9c718bbc8552f6422b3ea44292cf47fc5d04c770014f",
+      "skillPath": ".claude/skills/ffmpeg/SKILL.md",
+      "source": "digitalsamba/agent-video-toolkit",
+      "sourceType": "github"
+    },
+    "find-skills": {
+      "commit": "d6a9216cb6f70efaec9906aa923dd4a3d4b1f5a3",
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "kinetic-typography": {
+      "commit": "d87bc83a5f143e6277738d6745b238aae408751d",
+      "computedHash": "700a13702481f1345e29c2c4a918f52826032774aa2036711d4c0ee0fa9a5f2e",
+      "skillPath": "skills/kinetic-typography/SKILL.md",
+      "source": "iart-ai/kinetic-typography-skills",
+      "sourceType": "github"
+    },
+    "motion-art-direction": {
+      "commit": "1af52293e16d104cf95e2f56f8b13b73a1e5d476",
+      "computedHash": "37edb81f8a7384ce2462d2a45578ff582a01bce0c2e171beb841477002d79d57",
+      "skillPath": "skills/motion-art-direction/SKILL.md",
+      "source": "iart-ai/motion-design-skills",
+      "sourceType": "github"
+    },
+    "motion-effects": {
+      "commit": "229022ebca76972e119e36ada23a1648d51665ab",
+      "computedHash": "665f2911af78d794d32cd18c2c775b76ff12699fbbb05d7954eb21bb4f2b2b33",
+      "skillPath": "skills/motion-effects/SKILL.md",
+      "source": "charlie947/motion-graphics-skills",
+      "sourceType": "github"
+    },
+    "motion-graphics": {
+      "commit": "b860c7921f2220b9e2a84e815ba0ae7b10858f08",
+      "computedHash": "660b57b8abcccdd2e48c020984e12cd240d1b01bde545412776d4ef64b4a3c10",
+      "skillPath": "skills/motion-graphics/SKILL.md",
+      "source": "Liamrjohnston/remotion-motion-graphics-skill",
+      "sourceType": "github"
+    },
+    "remotion-best-practices": {
+      "commit": "95b307d6c8b2de01548b5c8f8a1e396c18c83bbd",
+      "computedHash": "f4dfae9c1b7d3ae4af86983b706fbbeb539e9b771927d86daf0541d55186135e",
+      "skillPath": "skills/remotion-best-practices/SKILL.md",
+      "source": "remotion-dev/skills",
+      "sourceType": "github"
+    },
+    "remotion-captions": {
+      "commit": "95b307d6c8b2de01548b5c8f8a1e396c18c83bbd",
+      "computedHash": "a688cbf375a867987906cf3c93383bd1a40e500573a8dc7fc8a219527418260e",
+      "skillPath": "skills/remotion-captions/SKILL.md",
+      "source": "remotion-dev/skills",
+      "sourceType": "github"
+    },
+    "vox-explainer": {
+      "commit": "229022ebca76972e119e36ada23a1648d51665ab",
+      "computedHash": "9f7033b698ad90313818325583b9bdf6db824fe1f385210d4a1b73db7c704676",
+      "skillPath": "skills/vox-explainer/SKILL.md",
+      "source": "charlie947/motion-graphics-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
