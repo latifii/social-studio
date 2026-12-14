@@ -1,0 +1,7 @@
+packages:
+  - 'packages/*'
+  - 'studio/*'
+  - 'remotion'
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

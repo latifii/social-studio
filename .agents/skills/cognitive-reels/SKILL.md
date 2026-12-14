@@ -1,76 +1,63 @@
 ---
 name: cognitive-reels
-description: Produces high-retention vertical Instagram Reels (9:16) about cognitive biases with per-episode handcrafted clay stop-motion characters, Audio-First Google AI Studio voiceover (via flow-mcp), Google Flow visuals, and Remotion motion graphics. Use when creating a new cognitive bias episode, writing a Reels scenario, or running the automated video production pipeline.
+description: Produces high-retention vertical Instagram Reels (9:16) for any brand configured in Local Multi-Brand Reels Studio via Studio Local MCP, Gemini TTS/Alignment, flow-mcp (browser session), and parametric Remotion templates.
 ---
 
-# Cognitive Biases Instagram Reels — Audio-First Pipeline
+# Dynamic Multi-Brand Reels Studio — Production Skill
 
-This skill defines the end-to-end production workflow for vertical (`9:16`, `1080x1920`, `30fps`) Instagram Reels about cognitive biases.
+This skill guides the Agent when creating scripts, planning shots, or generating Flow assets for **any brand** registered in the Local Multi-Brand Reels Studio.
 
-## Core Rules
+## Absolute Source-of-Truth Rules
 
-1. **No Book/Author Mentions:** Never mention book titles or authors in the spoken script or on-screen text.
-2. **Per-Episode Character:** Each episode introduces its own character tailored to the story (maintain character consistency *within* that episode via reference images).
-3. **Audio-First Timing:** ALWAYS generate the narration audio FIRST, transcribe exact word/sentence timestamps, and THEN finalize scene durations and cuts to match the actual voiceover 1:1.
-4. **Retention Pacing & Duration:** Aim for ~40 seconds as a flexible guideline (shorter or longer if the topic needs it). Every visual cut MUST be **2 to 4 seconds** (never exceed 5–6 seconds).
-5. **Visual Variety (Angles & Settings):** Never keep the whole Reel in one location or camera angle. Vary shots (wide isometric diorama, medium, tight close-up, overhead top-down, low-angle) and shift environments across beats.
-6. **Asset Budget:** Use a **maximum of 5 Google Flow video clips** per Reel; fill the remaining 2–4s beats with Google Flow images (animated via Remotion camera moves) and pure Remotion motion graphics.
-7. **Respectful Share CTA:** End with a helpful, positive share prompt that adds value to the receiver (e.g., «اینو بفرست برای دوستات، تا دفعه بعد تو تله قیمت‌ها نیفتن» — never patronizing or mocking).
-8. **Approval Gate:** Present the Persian narration script first. Do NOT generate paid video clips until the scenario is approved and the audio timing is locked.
+1. **Never touch `studio.db` or `data/brands/...` directly.** All brand context, scripts, shots, and media registrations go strictly through **Studio Local MCP** (`create-social-studio-mcp`).
+2. **Respect Brand Rules Dynamically:** Always fetch the brand's active profile via `get_brand_context(slug)` first and strictly follow its `identity`, `tone`, `contentRules` (`targetDurationSec`, `hookMaxSec`, `cutIntervalSec`, `forbiddenMentions`, `ctaStyle`, `maxHashtags`), `formats`, and `media` style prompts.
+3. **Human-Only Script Approval:** The Agent has **no** tool to approve scripts. After `save_script`, instruct the operator to review and click **«تأیید سناریو»** in the Local Web Studio (`studio/web`) before requesting paid video generation.
+4. **No Text in AI Media:** Every prompt sent to `flow-mcp` must be **text-free** (`on_screen_text: false`). All Persian headlines, badges, kinetic text, and word-level captions are rendered by Remotion.
 
-## Visual Style Profile
+---
 
-- **Style:** **Handcrafted Clay Stop-Motion (Claymation)** — tactile sculpted polymer-clay characters and miniature diorama sets with subtle thumbprints, hand-molded imperfections, warm studio miniature lighting, macro tilt-shift shallow depth of field, and authentic stop-motion feel. No baked-in text or logos in Flow prompts.
-- **Typography & Motion Graphics (Remotion):** Follow `motion-art-direction`, `vox-explainer`, `motion-effects`, `animated-chart`, and `kinetic-typography` skills. Use **Vazirmatn** Persian font + **`lucide-react`** crisp vector icons + custom animated SVG shapes (leader callouts, fishing hooks, cursors, scissors, arcs). Keep top overlays **ultra-concise (1–3 words max + icon)** with restraint so the clay footage breathes; keep bottom captions sleek and rolling (max 6 words per window).
+## Studio Local MCP Tools
 
-## Tools & Libraries
+| Tool | Purpose |
+| :--- | :--- |
+| `list_brands()` | List all configured brands (`slug`, `name`, `handle`). |
+| `get_brand_context(slug)` | Read active `BrandProfile`, golden `examples`, and `previousEpisodes` (titles & hooks to avoid topic repetition). |
+| `create_episode(slug, title, episodeSlug?)` | Create a new episode in the database. |
+| `get_episode(id)` | Inspect current step statuses, script, `scriptApproved`, and `artifacts`. |
+| `save_script(id, script)` | Validate (`zod` + `forbiddenMentions` + contiguous scenes) and save `Script`. Resets `scriptApproved = false`. |
+| `request_media(id, shots)` | Queue `media_gen` jobs through `MediaProvider` Gate (requires `scriptApproved = true`, applies `input_hash` caching, computes `resolvedPrompt` and effective `max_credits`). |
+| `register_media(jobId, filePath, externalJobId?, creditsSpent?)` | Deliver a downloaded `flow-mcp` asset back to the server so it is stored, hashed, and recorded in `cost_ledger`. |
+| `get_job_status(jobId)` | Poll job status/progress. |
+| `sync_flow_status(connected, creditsRemaining?, message?)` | Update the Flow status bar in the Web UI from `flow_status`. |
 
-| Layer | Tool / Library | Role |
-| :--- | :--- | :--- |
-| **Voiceover (TTS)** | `flow-mcp` → `flow_narrate` (`engine: "gemini"`) | Google AI Studio Persian TTS (0 Flow credits) |
-| **Timestamps** | `flow-mcp` → `flow_transcribe` (`language: "fa"`, `words: true`) | Exact word/sentence start & end timestamps via local `whisper.cpp` |
-| **Visuals (Images & Video)** | `flow-mcp` → `flow_generate`, `flow_wait`, `flow_download` | 9:16 Handcrafted Clay Stop-Motion images (0 credits) & videos (max 5/episode) |
-| **Motion Graphics & Captions** | **Remotion** (`remotion-best-practices`, `remotion-captions`) | 1080×1920 React-based video composition, kinetic Persian text, cards, transitions |
-| **Audio/Video Post-Processing** | **FFmpeg** (`ffmpeg` skill) | Duration probing, loudness normalization, final MP4 verification |
+---
 
-## Workspace Folder Layout
+## End-to-End Production Workflow
 
-```text
-create-social/
-├── remotion/                 # Reusable Remotion project (compositions, Persian fonts, components)
-├── episodes/
-│   └── <episode-slug>/
-│       ├── script.md         # Approved script + timestamp-synced decoupage
-│       ├── audio/            # narration.m4a + timestamps.json
-│       ├── assets/           # Downloaded Flow images & videos
-│       └── out/              # final.mp4 (1080x1920, H.264, AAC)
-```
+### Stage 1: Load Brand Context & Avoid Repetition
+1. Call `list_brands()` and `get_brand_context(slug)`.
+2. Review `previousEpisodes` (titles + hooks) and `examples.approvedEpisodeSlugs` so the new episode is fresh and matches the brand's tone.
+3. Call `create_episode(slug, title)` to obtain `episodeId`.
 
-## 6-Stage Production Pipeline
+### Stage 2: Write & Save Structured Script
+1. Build a `Script` matching `@studio/schema`:
+   - `title`, `hook`, `segments[]` (`id`, `text`, `emphasis?`), `scenes[]` (`id`, `segmentIds`, `kind`: `'clip' | 'still' | 'kinetic-text' | 'title-card'`, `shotKey?`, `onScreenText?`, `motion?`), `cta`, `caption`, `hashtags[]`.
+   - Ensure every `segment` belongs to exactly one `scene` in contiguous order, zero `forbiddenMentions` appear anywhere, and `hashtags.length <= contentRules.maxHashtags`.
+2. Call `save_script(episodeId, script)`.
+3. **Stop and ask the operator** to review the script in the Web Studio and click **«تأیید سناریو»** (`Approve`).
 
-### Stage 1: Scenario & Hook Approval
-- Write the 5-beat Persian narration script (Hook → Everyday Scenario → Bias Reveal & Mechanism → Practical Rule → Respectful Share CTA).
-- Get user approval on the narration text.
+### Stage 3: Audio-First TTS & Alignment (in Web Studio / Server)
+- The operator runs **TTS** (with Persian normalizer + brand `pronunciation`) and **Gemini Alignment** (or uploads human voiceover and fine-tunes timestamps) in the Web Studio.
 
-### Stage 2: Voiceover Generation (Audio-First)
-- Run `node scripts/generate-tts.mjs` using default **`gemini-3.8-flash-tts`**, voice **`Bodi`**, natural conversational Persian style, and **`--tempo 1.12`** (approved natural-pitch Reels speed).
-- Save to `episodes/<slug>/audio/narration.m4a` and let the user preview/confirm if desired.
+### Stage 4: Media Generation via `MediaProvider` Gate + `flow-mcp` (Path B)
+1. Confirm `get_episode(episodeId)` shows `scriptApproved === true`.
+2. Call `flow_status` and pass the result to `sync_flow_status(...)` so the Web Studio shows live Flow credits.
+   - If `flow_status` shows not signed in or 0 credits, pause and ask the operator to sign into the next Flow account in Chrome and click **«اکانت را عوض کردم، ادامه بده»** in the Web Studio.
+3. Call `request_media(episodeId, shots)` with `Shot[]` (optional `maxCredits`; omit/`null` to respect brand default or unlimited).
+4. For each item in `createdJobs`:
+   - Run `flow_generate` using the server-returned `resolvedPrompt`, `max_credits: item.maxCredits`, and `on_screen_text: false`.
+   - Wait via `flow_wait` and download via `flow_download`.
+   - Call `register_media(job.id, downloadedFilePath, externalJobId, creditsSpent)`.
 
-### Stage 3: Timestamp Extraction & Synced Decoupage
-- Call `flow_transcribe` (`video: "<path to narration.m4a>"`, `language: "fa"`, `words: true`).
-- Save timestamps to `episodes/<slug>/audio/timestamps.json`.
-- Map every sentence/phrase's exact start & end seconds to 2–4s visual scenes (max 5 Flow videos + Flow images + Remotion motion graphics), ensuring varied angles and environments. Save to `episodes/<slug>/script.md`.
-
-### Stage 4: Visual Asset Generation (Google Flow)
-- Generate the required 9:16 Clay Stop-Motion images (`type: "image"`) and videos (`type: "video"`, max 5) with `flow_generate`, using `reference_images` to keep the episode's character consistent across angles/settings.
-- Download all assets into `episodes/<slug>/assets/`.
-
-### Stage 5: Motion Graphics & Assembly (Remotion)
-- Follow `remotion-best-practices` and `remotion-captions`.
-- Feed `narration.m4a`, `timestamps.json`, and `assets/` into the Remotion composition (`1080x1920`, 30fps).
-- Render to `episodes/<slug>/out/final.mp4`.
-
-### Stage 6: Cover Generation, QA & Delivery (Flow Image + Remotion Still + FFmpeg)
-- Generate the episode's consistent `1080x1920` Instagram Reels cover following [`COVER_DESIGN_SYSTEM.md`](../../../COVER_DESIGN_SYSTEM.md) using the reusable `<BugezehnCover />` Remotion `<Still>` system (`remotion/src/cover-system/`): generate a text-free 9:16 papercraft-miniature hero image via **`flow-mcp`** (`flow_generate` with `type: "image"` + `reference_images` for style consistency, top 42% clean warm cream `#F8EAD5`), register the episode's 2-line curiosity hook + cognitive bias name in `remotion/src/cover-system/episodes.ts`, and render to `episodes/<slug>/out/cover.png`.
-- Verify exact video duration, resolution (`1080x1920`), audio sync, and loudness using FFmpeg.
-- Deliver both `final.mp4` and `cover.png` to the user.
+### Stage 5: Cover & Video Render (in Web Studio)
+- The operator sets cover headline/badge/template (`paper-torn` or `dark-editorial`), previews both `9:16` and `3:4` safe zones in `@remotion/player`, and triggers 1-click **Render Cover** and **Render Video** (`ExplainerReel`).

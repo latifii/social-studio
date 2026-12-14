@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { startStudioServer } from '../index.js';
+
+function rawHttpRequest(opts: {
+  port: number;
+  path: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: opts.port,
+        path: opts.path,
+        method: opts.method ?? 'GET',
+        headers: opts.headers,
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: data });
+        });
+      }
+    );
+    req.on('error', reject);
+    if (opts.body) req.write(opts.body);
+    req.end();
+  });
+}
+
+describe('@studio/server Express API, security, and MediaGate', () => {
+  it('enforces localhost Host/Origin/Bearer security and full MediaGate flow', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-api-test-'));
+    const repoRoot = path.resolve(import.meta.dirname, '../../../..');
+    const started = await startStudioServer({
+      port: 0,
+      paths: {
+        repoRoot,
+        dataDir: tmpDir,
+        dbPath: path.join(tmpDir, 'studio.db'),
+      },
+    });
+
+    try {
+      const { baseUrl, port, session } = started;
+      const authHeaders = {
+        Authorization: `Bearer ${session.token}`,
+        'Content-Type': 'application/json',
+      };
+
+      // 1. Host header check (DNS rebinding protection)
+      const badHost = await rawHttpRequest({
+        port,
+        path: '/health',
+        headers: { Host: 'evil.attacker.local:3333' },
+      });
+      expect(badHost.status).toBe(403);
+
+      // 2. Foreign Origin check + ensure no CORS *
+      const badOrigin = await fetch(`${baseUrl}/health`, {
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(badOrigin.status).toBe(403);
+      expect(badOrigin.headers.get('access-control-allow-origin')).not.toBe('*');
+
+      // 3. Bearer auth check
+      const noAuth = await fetch(`${baseUrl}/api/brands`);
+      expect(noAuth.status).toBe(401);
+
+      // 4. Create brand via API
+      const seed = JSON.parse(
+        fs.readFileSync(path.join(repoRoot, 'brands-seed', 'bugezehn.json'), 'utf8')
+      );
+      const createBrandRes = await fetch(`${baseUrl}/api/brands`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify(seed),
+      });
+      expect(createBrandRes.status).toBe(201);
+
+      // 5. Create episode & save script
+      const createEpRes = await fetch(`${baseUrl}/api/episodes`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          brandSlug: 'bugezehn',
+          title: 'تست مدیا گیت',
+          slug: '02-media-test',
+        }),
+      });
+      expect(createEpRes.status).toBe(201);
+      const ep = ((await createEpRes.json()) as { episode: { id: string } }).episode;
+
+      const scriptRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/script`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          title: 'تست مدیا گیت',
+          hook: 'چرا؟',
+          segments: [
+            { id: 's01', text: 'چرا مغز فریب می‌خورد؟' },
+            { id: 's02', text: 'به خاطر خطای مقایسه.' },
+          ],
+          scenes: [
+            { id: 'sc01', segmentIds: ['s01'], kind: 'clip', shotKey: 'shot-01' },
+            { id: 'sc02', segmentIds: ['s02'], kind: 'still', shotKey: 'shot-02', motion: 'kenburns-in' },
+          ],
+          cta: 'بفرست برای دوستات',
+          caption: 'تست کوتاه',
+          hashtags: ['#باگ_ذهن'],
+        }),
+      });
+      expect(scriptRes.status).toBe(200);
+
+      // 6. request_media MUST fail with 409 before human approval
+      const preApproveMedia = await fetch(`${baseUrl}/api/episodes/${ep.id}/media/request`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          shots: [{ shotKey: 'shot-01', type: 'video', prompt: 'Clay brain', durationSec: 5 }],
+        }),
+      });
+      expect(preApproveMedia.status).toBe(409);
+
+      // 7. Human approve -> request_media succeeds with default 1_000_000 & custom maxCredits
+      const approveRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/approve`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      expect(approveRes.status).toBe(200);
+
+      const reqMediaRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/media/request`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          shots: [
+            { shotKey: 'shot-01', type: 'video', prompt: 'Clay brain', durationSec: 5 },
+            { shotKey: 'shot-02', type: 'image', prompt: 'Clay lamp', maxCredits: 35 },
+          ],
+        }),
+      });
+      expect(reqMediaRes.status).toBe(201);
+      const reqMediaData = (await reqMediaRes.json()) as {
+        createdJobs: Array<{ job: { id: string }; maxCredits: number }>;
+      };
+      expect(reqMediaData.createdJobs.length).toBe(2);
+      expect(reqMediaData.createdJobs[0].maxCredits).toBe(1_000_000);
+      expect(reqMediaData.createdJobs[1].maxCredits).toBe(35);
+
+      const job1Id = reqMediaData.createdJobs[0].job.id;
+      const job2Id = reqMediaData.createdJobs[1].job.id;
+
+      // 8. register_media rejects files outside allowed import roots (403)
+      const outsideFile = path.join(repoRoot, 'package.json');
+      const badImport = await fetch(`${baseUrl}/api/jobs/${job1Id}/register-media`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ filePath: outsideFile }),
+      });
+      expect(badImport.status).toBe(403);
+
+      // 9. register_media accepts file inside data/inbox/ and records artifact + cost_ledger
+      const inboxDir = path.join(tmpDir, 'inbox');
+      fs.mkdirSync(inboxDir, { recursive: true });
+      const inboxClip = path.join(inboxDir, 'clip-01.mp4');
+      fs.writeFileSync(inboxClip, Buffer.from('fake-mp4-bytes-for-storage-test'));
+
+      const okImport = await fetch(`${baseUrl}/api/jobs/${job1Id}/register-media`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          filePath: inboxClip,
+          externalJobId: 'flow-ext-99',
+          creditsSpent: 15,
+        }),
+      });
+      expect(okImport.status).toBe(200);
+      const importJson = (await okImport.json()) as {
+        job: { status: string; externalJobId: string };
+        artifact: { storageKey: string };
+      };
+      expect(importJson.job.status).toBe('done');
+      expect(importJson.job.externalJobId).toBe('flow-ext-99');
+
+      // 10. Nonce storage URL serves uploaded file with Range support, wrong nonce returns 403
+      const badNonce = await fetch(`${baseUrl}/api/storage/wrongnonce/${importJson.artifact.storageKey}`);
+      expect(badNonce.status).toBe(403);
+
+      const okRange = await fetch(
+        `${baseUrl}/api/storage/${session.mediaNonce}/${importJson.artifact.storageKey}`,
+        { headers: { Range: 'bytes=0-3' } }
+      );
+      expect(okRange.status).toBe(206);
+      expect(await okRange.text()).toBe('fake');
+
+      // 11. Out-of-credits report pauses queue -> account-switched resumes it
+      const pauseRes = await fetch(`${baseUrl}/api/jobs/${job2Id}/report-review`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          reason: 'Out of Flow credits',
+          outOfCredits: true,
+        }),
+      });
+      expect(pauseRes.status).toBe(200);
+
+      const blockedReq = await fetch(`${baseUrl}/api/episodes/${ep.id}/media/request`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          shots: [{ shotKey: 'shot-03', type: 'image', prompt: 'Extra frame' }],
+        }),
+      });
+      expect(blockedReq.status).toBe(409);
+
+      const switchRes = await fetch(`${baseUrl}/api/flow/account-switched`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          accountLabel: 'flow-2',
+          resumeNeedsReview: true,
+          creditsRemaining: 1000,
+        }),
+      });
+      expect(switchRes.status).toBe(200);
+      const switchJson = (await switchRes.json()) as {
+        status: { activeFlowAccountLabel: string; mediaQueuePaused: boolean };
+        resumedJobs: number;
+      };
+      expect(switchJson.status.activeFlowAccountLabel).toBe('flow-2');
+      expect(switchJson.status.mediaQueuePaused).toBe(false);
+      expect(switchJson.resumedJobs).toBe(1);
+    } finally {
+      await started.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

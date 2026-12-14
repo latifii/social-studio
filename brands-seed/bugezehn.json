@@ -1,0 +1,82 @@
+{
+  "slug": "bugezehn",
+  "extends": "preset:fa-edu-explainer",
+  "identity": {
+    "name": "باگ ذهن",
+    "handle": "@bugezehn",
+    "language": "fa",
+    "niche": "خطاهای شناختی و روانشناسی تصمیم‌گیری"
+  },
+  "contentRules": {
+    "targetDurationSec": 40,
+    "hookMaxSec": 3,
+    "cutIntervalSec": [2, 4],
+    "forbiddenMentions": ["نام کتاب", "نام نویسنده"],
+    "ctaStyle": "محترمانه و ارزشمند برای گیرنده",
+    "maxHashtags": 8
+  },
+  "tone": {
+    "style": "محاوره‌ای، گرم، شفاف و پرانرژی"
+  },
+  "formats": {
+    "allowed": ["ExplainerReel"],
+    "default": "ExplainerReel"
+  },
+  "cover": {
+    "template": "paper-torn",
+    "displayFont": "Lalezar",
+    "bodyFont": "Vazirmatn",
+    "brandFooter": "باگ ذهن",
+    "colors": {
+      "background": "#FAE7CE",
+      "ink": "#17171A",
+      "badgeBg": "#093B8D",
+      "badgeText": "#FAF5EC",
+      "accentPrimary": "#BE3723",
+      "accentSecondary": "#D6941E"
+    },
+    "layout": {
+      "headlineTop": 108,
+      "headlineToBadgeGap": 18
+    }
+  },
+  "video": {
+    "captions": {
+      "style": "word-highlight",
+      "position": "lower-third",
+      "font": "Vazirmatn"
+    },
+    "motionPreset": "tactile-soft",
+    "transitions": "soft-cut",
+    "music": {
+      "style": "ملایم و بی‌کلام",
+      "duckDb": -6
+    }
+  },
+  "audio": {
+    "source": "tts",
+    "ttsModel": "gemini-3.8-flash-tts",
+    "voice": "Bodi",
+    "tempo": 1.12,
+    "stylePrompt": "لحن محاوره‌ای، گرم، شفاف و پرانرژی مناسب ریلز فارسی",
+    "pronunciation": {
+      "Decoy": "دیکوی"
+    },
+    "loudnessLufs": -14
+  },
+  "media": {
+    "imageProvider": "flow-mcp",
+    "videoProvider": "flow-mcp",
+    "preferredVideoModel": "default",
+    "preferredImageModel": "default",
+    "videoResolution": "720p",
+    "maxCreditsPerScene": null,
+    "fallbackProvider": null,
+    "videoStylePrompt": "Handcrafted polymer-clay stop-motion miniature diorama, warm studio lighting, no text",
+    "coverStylePrompt": "Tactile handmade papercraft/matte clay miniature on seamless warm cream #F8EAD5 backdrop, top 42% empty, no text",
+    "referenceAssetKeys": ["brands/bugezehn/references/cover-ref.jpg"]
+  },
+  "examples": {
+    "approvedEpisodeSlugs": ["01-decoy-effect"]
+  }
+}

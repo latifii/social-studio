@@ -1,0 +1,23 @@
+{
+  "name": "create-social-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-studio.mjs",
+    "studio": "pnpm --filter @studio/server cli --",
+    "server:dev": "pnpm --filter @studio/server dev",
+    "web:build": "pnpm --filter @studio/web build",
+    "mcp": "pnpm --filter @studio/mcp start",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "backup": "node scripts/backup-db.mjs",
+    "migrate:bugezehn": "tsx scripts/migrate-bugezehn.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.2",
+    "vitest": "^3.1.1"
+  }
+}

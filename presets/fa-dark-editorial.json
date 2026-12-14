@@ -1,0 +1,75 @@
+{
+  "identity": {
+    "language": "fa"
+  },
+  "contentRules": {
+    "targetDurationSec": 45,
+    "hookMaxSec": 3,
+    "cutIntervalSec": [2, 3],
+    "forbiddenMentions": [],
+    "ctaStyle": "دعوت مستقیم به ذخیره و ارسال",
+    "maxHashtags": 6
+  },
+  "tone": {
+    "style": "سریع، تحلیلی، قاطع و مدرن"
+  },
+  "formats": {
+    "allowed": ["ExplainerReel", "ListicleReel"],
+    "default": "ExplainerReel"
+  },
+  "cover": {
+    "template": "dark-editorial",
+    "displayFont": "Rubik",
+    "bodyFont": "Vazirmatn",
+    "brandFooter": "برند",
+    "colors": {
+      "background": "#0B0E14",
+      "ink": "#F4F6FA",
+      "badgeBg": "#16B3A8",
+      "badgeText": "#06151A",
+      "accentPrimary": "#16B3A8",
+      "accentSecondary": "#F5B73B"
+    },
+    "layout": {
+      "headlineTop": 130,
+      "headlineToBadgeGap": 22
+    }
+  },
+  "video": {
+    "captions": {
+      "style": "pill",
+      "position": "lower-third",
+      "font": "Vazirmatn"
+    },
+    "motionPreset": "crisp-editorial",
+    "transitions": "hard-cut",
+    "music": {
+      "style": "الکترونیک ملایم",
+      "duckDb": -8
+    }
+  },
+  "audio": {
+    "source": "tts",
+    "ttsModel": "gemini-3.8-flash-tts",
+    "voice": "Kore",
+    "tempo": 1.15,
+    "stylePrompt": "لحن جدی، دقیق، شفاف و مدرن مناسب محتوای تحلیلی فارسی",
+    "pronunciation": {},
+    "loudnessLufs": -14
+  },
+  "media": {
+    "imageProvider": "flow-mcp",
+    "videoProvider": "flow-mcp",
+    "preferredVideoModel": "default",
+    "preferredImageModel": "default",
+    "videoResolution": "720p",
+    "maxCreditsPerScene": null,
+    "fallbackProvider": null,
+    "videoStylePrompt": "Dark moody cinematic tech editorial visuals, teal rim light, sharp macro depth, no text",
+    "coverStylePrompt": "Dark moody studio editorial object on deep charcoal #0B0E14 backdrop, top 45% empty, no text",
+    "referenceAssetKeys": []
+  },
+  "examples": {
+    "approvedEpisodeSlugs": []
+  }
+}

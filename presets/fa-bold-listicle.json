@@ -1,0 +1,75 @@
+{
+  "identity": {
+    "language": "fa"
+  },
+  "contentRules": {
+    "targetDurationSec": 35,
+    "hookMaxSec": 3,
+    "cutIntervalSec": [2, 3],
+    "forbiddenMentions": [],
+    "ctaStyle": "ارسال سریع برای دوستان",
+    "maxHashtags": 6
+  },
+  "tone": {
+    "style": "سریع، شماره‌دار، پرانرژی و کاربردی"
+  },
+  "formats": {
+    "allowed": ["ExplainerReel", "ListicleReel"],
+    "default": "ListicleReel"
+  },
+  "cover": {
+    "template": "bold-poster",
+    "displayFont": "Rubik",
+    "bodyFont": "Vazirmatn",
+    "brandFooter": "پوستر",
+    "colors": {
+      "background": "#111319",
+      "ink": "#FFFFFF",
+      "badgeBg": "#FF5A36",
+      "badgeText": "#111319",
+      "accentPrimary": "#FFB800",
+      "accentSecondary": "#FF5A36"
+    },
+    "layout": {
+      "headlineTop": 116,
+      "headlineToBadgeGap": 20
+    }
+  },
+  "video": {
+    "captions": {
+      "style": "pill",
+      "position": "lower-third",
+      "font": "Vazirmatn"
+    },
+    "motionPreset": "punchy-cut",
+    "transitions": "hard-cut",
+    "music": {
+      "style": "بیت ریتمیک مدرن",
+      "duckDb": -7
+    }
+  },
+  "audio": {
+    "source": "tts",
+    "ttsModel": "gemini-3.8-flash-tts",
+    "voice": "Kore",
+    "tempo": 1.15,
+    "stylePrompt": "لحن پرانرژی، سریع، شفاف و قاطع برای نکات لیستی فارسی",
+    "pronunciation": {},
+    "loudnessLufs": -14
+  },
+  "media": {
+    "imageProvider": "flow-mcp",
+    "videoProvider": "flow-mcp",
+    "preferredVideoModel": "default",
+    "preferredImageModel": "default",
+    "videoResolution": "720p",
+    "maxCreditsPerScene": null,
+    "fallbackProvider": null,
+    "videoStylePrompt": "Bold high-contrast modern studio cinematography, vivid color accents, crisp motion, no text",
+    "coverStylePrompt": "High-contrast graphic studio focal object, clean upper space, vivid lighting, no text",
+    "referenceAssetKeys": []
+  },
+  "examples": {
+    "approvedEpisodeSlugs": []
+  }
+}

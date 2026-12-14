@@ -1,11 +1,8 @@
-import { loadFont } from '@remotion/google-fonts/Vazirmatn';
+import { getFontFamily, loadLocalFonts } from '../../shared/fonts';
 
-const { fontFamily } = loadFont('normal', {
-  weights: ['400', '700', '900'],
-  subsets: ['arabic', 'latin'],
-});
+void loadLocalFonts();
 
-export const FONT_FAMILY = fontFamily;
+export const FONT_FAMILY = getFontFamily('Vazirmatn');
 
 export const COLORS = {
   bgDark: '#0C0E14',

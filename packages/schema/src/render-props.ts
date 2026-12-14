@@ -1,0 +1,176 @@
+import { z } from 'zod';
+import {
+  BrandCoverSchema,
+  BrandProfile,
+  CaptionPositionSchema,
+  CaptionStyleSchema,
+  CoverTemplateIdSchema,
+  VideoFormatIdSchema,
+} from './brand.js';
+import { SceneKindSchema, Script, StillMotionSchema } from './script.js';
+
+export const CoverPropsSchema = z.object({
+  template: CoverTemplateIdSchema,
+  headline: z.string().min(1),
+  highlightWords: z.array(z.string()).optional(),
+  badgeText: z.string().optional(),
+  episodeLabel: z.string().optional(),
+  rawImageKey: z.string().default(''),
+  rawImagePrompt: z.string().optional(),
+});
+
+export type CoverProps = z.infer<typeof CoverPropsSchema>;
+
+export const DynamicCoverInputPropsSchema = z.object({
+  cover: CoverPropsSchema,
+  brandCover: BrandCoverSchema,
+  showGuides: z.boolean().optional(),
+});
+
+export type DynamicCoverInputProps = z.infer<typeof DynamicCoverInputPropsSchema>;
+
+export const CaptionWordSchema = z.object({
+  text: z.string().min(1),
+  startMs: z.number().nonnegative(),
+  endMs: z.number().nonnegative(),
+  segmentId: z.string().min(1),
+  emphasis: z.boolean().optional(),
+});
+
+export type CaptionWord = z.infer<typeof CaptionWordSchema>;
+
+export const VideoSceneSchema = z.object({
+  id: z.string().min(1),
+  kind: SceneKindSchema,
+  startMs: z.number().nonnegative(),
+  endMs: z.number().positive(),
+  assetKey: z.string().optional(),
+  text: z.string().optional(),
+  motion: StillMotionSchema.optional(),
+});
+
+export type VideoScene = z.infer<typeof VideoSceneSchema>;
+
+export const VideoPropsSchema = z.object({
+  format: VideoFormatIdSchema,
+  fps: z.literal(30).default(30),
+  width: z.literal(1080).default(1080),
+  height: z.literal(1920).default(1920),
+  durationMs: z.number().positive(),
+  brand: z.object({
+    colors: z.record(z.string(), z.string()),
+    displayFont: z.string().min(1),
+    bodyFont: z.string().min(1),
+    captions: z.object({
+      style: CaptionStyleSchema,
+      position: CaptionPositionSchema,
+      font: z.string().min(1),
+    }),
+    motionPreset: z.string().min(1),
+    transitions: z.string().min(1),
+    handle: z.string().min(1),
+  }),
+  audio: z.object({
+    narrationKey: z.string().min(1),
+    musicKey: z.string().optional(),
+    sfx: z
+      .array(
+        z.object({
+          key: z.string().min(1),
+          atMs: z.number().nonnegative(),
+          gainDb: z.number().optional(),
+        })
+      )
+      .optional(),
+    duckDb: z.number(),
+  }),
+  captions: z.array(CaptionWordSchema),
+  scenes: z.array(VideoSceneSchema).min(1),
+  showSafeZoneGuides: z.boolean().optional(),
+});
+
+export type VideoProps = z.infer<typeof VideoPropsSchema>;
+
+export function buildVideoProps(params: {
+  script: Script;
+  brand: BrandProfile;
+  captions: CaptionWord[];
+  assetMap: Record<string, string>;
+  audio: VideoProps['audio'];
+  narrationDurationMs: number;
+  tailMs?: number;
+  format?: VideoProps['format'];
+  showSafeZoneGuides?: boolean;
+}): VideoProps {
+  const {
+    script,
+    brand,
+    captions,
+    assetMap,
+    audio,
+    narrationDurationMs,
+    tailMs = 600,
+    format = brand.formats.default,
+    showSafeZoneGuides = false,
+  } = params;
+
+  const durationMs = Math.max(1000, Math.round(narrationDurationMs + tailMs));
+
+  // Map segmentId -> startMs of its first word
+  const segmentStartMs = new Map<string, number>();
+  for (const word of captions) {
+    if (!segmentStartMs.has(word.segmentId)) {
+      segmentStartMs.set(word.segmentId, word.startMs);
+    }
+  }
+
+  // Fallback equal distribution if a segment has no aligned words
+  const fallbackStepMs = narrationDurationMs / Math.max(1, script.scenes.length);
+
+  const rawStarts = script.scenes.map((scene, idx) => {
+    const firstSegId = scene.segmentIds[0];
+    const ts = segmentStartMs.get(firstSegId);
+    if (idx === 0) return 0;
+    return ts !== undefined ? Math.round(ts) : Math.round(idx * fallbackStepMs);
+  });
+
+  const scenes: VideoScene[] = script.scenes.map((scene, idx) => {
+    const startMs = rawStarts[idx];
+    const nextStart = idx < script.scenes.length - 1 ? rawStarts[idx + 1] : durationMs;
+    const endMs = Math.max(startMs + 100, nextStart);
+    const assetKey = scene.shotKey ? assetMap[scene.shotKey] : undefined;
+    if ((scene.kind === 'clip' || scene.kind === 'still') && !assetKey) {
+      throw new Error(`Missing asset in assetMap for shotKey "${scene.shotKey}" (scene "${scene.id}")`);
+    }
+    return {
+      id: scene.id,
+      kind: scene.kind,
+      startMs,
+      endMs,
+      assetKey,
+      text: scene.onScreenText,
+      motion: scene.motion,
+    };
+  });
+
+  return VideoPropsSchema.parse({
+    format,
+    fps: 30,
+    width: 1080,
+    height: 1920,
+    durationMs,
+    brand: {
+      colors: { ...brand.cover.colors },
+      displayFont: brand.cover.displayFont,
+      bodyFont: brand.cover.bodyFont,
+      captions: brand.video.captions,
+      motionPreset: brand.video.motionPreset,
+      transitions: brand.video.transitions,
+      handle: brand.identity.handle,
+    },
+    audio,
+    captions,
+    scenes,
+    showSafeZoneGuides,
+  });
+}

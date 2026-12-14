@@ -1,0 +1,75 @@
+{
+  "identity": {
+    "language": "fa"
+  },
+  "contentRules": {
+    "targetDurationSec": 45,
+    "hookMaxSec": 3,
+    "cutIntervalSec": [2, 4],
+    "forbiddenMentions": [],
+    "ctaStyle": "دعوت به ذخیره و گفتگو در کامنت",
+    "maxHashtags": 7
+  },
+  "tone": {
+    "style": "ادبی، مجله‌ای، آرام و عمیق"
+  },
+  "formats": {
+    "allowed": ["ExplainerReel", "ListicleReel"],
+    "default": "ExplainerReel"
+  },
+  "cover": {
+    "template": "magazine-frame",
+    "displayFont": "Lalezar",
+    "bodyFont": "Vazirmatn",
+    "brandFooter": "مجله",
+    "colors": {
+      "background": "#F4EFE6",
+      "ink": "#1D1B18",
+      "badgeBg": "#7C1D26",
+      "badgeText": "#FAF5EC",
+      "accentPrimary": "#7C1D26",
+      "accentSecondary": "#B8863B"
+    },
+    "layout": {
+      "headlineTop": 140,
+      "headlineToBadgeGap": 20
+    }
+  },
+  "video": {
+    "captions": {
+      "style": "minimal",
+      "position": "lower-third",
+      "font": "Vazirmatn"
+    },
+    "motionPreset": "editorial-gentle",
+    "transitions": "soft-cut",
+    "music": {
+      "style": "پیانو و ساز زهی ملایم",
+      "duckDb": -8
+    }
+  },
+  "audio": {
+    "source": "tts",
+    "ttsModel": "gemini-3.8-flash-tts",
+    "voice": "Bodi",
+    "tempo": 1.08,
+    "stylePrompt": "لحن مجله‌ای، آرام، خوش‌ریتم و صمیمی مناسب محتوای فرهنگی فارسی",
+    "pronunciation": {},
+    "loudnessLufs": -14
+  },
+  "media": {
+    "imageProvider": "flow-mcp",
+    "videoProvider": "flow-mcp",
+    "preferredVideoModel": "default",
+    "preferredImageModel": "default",
+    "videoResolution": "720p",
+    "maxCreditsPerScene": null,
+    "fallbackProvider": null,
+    "videoStylePrompt": "Warm editorial film grain photography, natural window shadows, rich textures, no text",
+    "coverStylePrompt": "Classic print magazine editorial still life on ivory paper, clean framing, no text",
+    "referenceAssetKeys": []
+  },
+  "examples": {
+    "approvedEpisodeSlugs": []
+  }
+}

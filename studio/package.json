@@ -1,0 +1,10 @@
+{
+  "name": "@studio/workspace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node ../scripts/dev-studio.mjs",
+    "build": "pnpm --filter @studio/web build"
+  }
+}

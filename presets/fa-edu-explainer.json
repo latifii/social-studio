@@ -1,0 +1,75 @@
+{
+  "identity": {
+    "language": "fa"
+  },
+  "contentRules": {
+    "targetDurationSec": 40,
+    "hookMaxSec": 3,
+    "cutIntervalSec": [2, 4],
+    "forbiddenMentions": ["نام کتاب", "نام نویسنده"],
+    "ctaStyle": "محترمانه و ارزشمند برای گیرنده",
+    "maxHashtags": 8
+  },
+  "tone": {
+    "style": "محاوره‌ای، گرم، شفاف و پرانرژی"
+  },
+  "formats": {
+    "allowed": ["ExplainerReel", "ListicleReel"],
+    "default": "ExplainerReel"
+  },
+  "cover": {
+    "template": "paper-torn",
+    "displayFont": "Lalezar",
+    "bodyFont": "Vazirmatn",
+    "brandFooter": "برند",
+    "colors": {
+      "background": "#FAE7CE",
+      "ink": "#17171A",
+      "badgeBg": "#093B8D",
+      "badgeText": "#FAF5EC",
+      "accentPrimary": "#BE3723",
+      "accentSecondary": "#D6941E"
+    },
+    "layout": {
+      "headlineTop": 108,
+      "headlineToBadgeGap": 18
+    }
+  },
+  "video": {
+    "captions": {
+      "style": "word-highlight",
+      "position": "lower-third",
+      "font": "Vazirmatn"
+    },
+    "motionPreset": "tactile-soft",
+    "transitions": "soft-cut",
+    "music": {
+      "style": "ملایم و بی‌کلام",
+      "duckDb": -6
+    }
+  },
+  "audio": {
+    "source": "tts",
+    "ttsModel": "gemini-3.8-flash-tts",
+    "voice": "Bodi",
+    "tempo": 1.12,
+    "stylePrompt": "لحن محاوره‌ای، گرم، شفاف و پرانرژی مناسب ریلز فارسی",
+    "pronunciation": {},
+    "loudnessLufs": -14
+  },
+  "media": {
+    "imageProvider": "flow-mcp",
+    "videoProvider": "flow-mcp",
+    "preferredVideoModel": "default",
+    "preferredImageModel": "default",
+    "videoResolution": "720p",
+    "maxCreditsPerScene": null,
+    "fallbackProvider": null,
+    "videoStylePrompt": "Warm tactile miniature studio scene, natural lighting, no text",
+    "coverStylePrompt": "Minimal tactile editorial illustration on warm cream backdrop, top 42% empty, no text",
+    "referenceAssetKeys": []
+  },
+  "examples": {
+    "approvedEpisodeSlugs": []
+  }
+}

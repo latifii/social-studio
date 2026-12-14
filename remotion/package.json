@@ -2,21 +2,21 @@
   "name": "cognitive-reels-remotion",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "studio": "remotion studio",
-    "render:ep01": "remotion render src/index.ts Ep01DecoyEffect ../episodes/01-decoy-effect/out/final.mp4 --codec=h264",
-    "cover:ep01": "remotion still src/index.ts Cover-Ep01 ../episodes/01-decoy-effect/out/cover.png"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/captions": "^4.0.242",
-    "@remotion/cli": "^4.0.242",
-    "@remotion/google-fonts": "^4.0.242",
-    "@remotion/media": "^4.0.242",
-    "@remotion/transitions": "^4.0.242",
+    "@remotion/captions": "4.0.242",
+    "@remotion/cli": "4.0.242",
+    "@remotion/fonts": "4.0.242",
+    "@remotion/transitions": "4.0.242",
+    "@studio/schema": "workspace:*",
     "lucide-react": "^1.91.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "remotion": "^4.0.242"
+    "remotion": "4.0.242"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
