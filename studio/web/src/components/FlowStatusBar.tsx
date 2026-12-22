@@ -1,21 +1,30 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
+  Cpu,
+  KeyRound,
   PlugZap,
   Radio,
   RefreshCw,
+  RotateCcw,
   Settings,
+  Terminal,
 } from 'lucide-react';
-import { FlowStatus, studioApi } from '../api/client';
+import type { AgyEffort, AgySessionStrategy, AiProviderMode } from '@studio/schema';
+import { AiProviderStatus, FlowStatus, studioApi } from '../api/client';
 
 export const FlowStatusBar: React.FC<{
   flowStatus: FlowStatus | null;
+  aiStatus: AiProviderStatus | null;
   sseConnected: boolean;
   onUpdated: (next: FlowStatus) => void;
-}> = ({ flowStatus, sseConnected, onUpdated }) => {
+  onAiUpdated: (next: AiProviderStatus) => void;
+}> = ({ flowStatus, aiStatus, sseConnected, onUpdated, onAiUpdated }) => {
   const [openSwitch, setOpenSwitch] = useState(false);
   const [openConfig, setOpenConfig] = useState(false);
+  const [openAiConfig, setOpenAiConfig] = useState(false);
 
   const [accountLabel, setAccountLabel] = useState(
     flowStatus?.activeFlowAccountLabel ?? 'flow-1'
@@ -30,6 +39,20 @@ export const FlowStatusBar: React.FC<{
   const [mcpArgsText, setMcpArgsText] = useState('');
   const [mcpSource, setMcpSource] = useState<'settings' | 'env' | 'none'>('none');
   const [savingMcp, setSavingMcp] = useState(false);
+
+  const [switchingAiMode, setSwitchingAiMode] = useState(false);
+  const [checkingAi, setCheckingAi] = useState(false);
+  const [savingAi, setSavingAi] = useState(false);
+  const [resettingSessions, setResettingSessions] = useState(false);
+
+  const [agyBinaryPath, setAgyBinaryPath] = useState('agy');
+  const [agyModel, setAgyModel] = useState('');
+  const [agyEffort, setAgyEffort] = useState<AgyEffort>('');
+  const [agyTimeoutSec, setAgyTimeoutSec] = useState(300);
+  const [useAgyForAlign, setUseAgyForAlign] = useState(true);
+  const [sessionStrategy, setSessionStrategy] = useState<AgySessionStrategy>('fresh');
+  const [maxTurnsPerSession, setMaxTurnsPerSession] = useState(3);
+  const [autoCleanupSessions, setAutoCleanupSessions] = useState(true);
 
   async function handleSwitch(e: React.FormEvent) {
     e.preventDefault();
@@ -112,6 +135,123 @@ export const FlowStatusBar: React.FC<{
     }
   }
 
+  function syncAiFormFromStatus(st: AiProviderStatus) {
+    setAgyBinaryPath(st.config.agyBinaryPath);
+    setAgyModel(st.config.agyModel);
+    setAgyEffort(st.config.agyEffort);
+    setAgyTimeoutSec(st.config.agyTimeoutSec);
+    setUseAgyForAlign(st.config.useAgyForAlign);
+    setSessionStrategy(st.config.sessionStrategy);
+    setMaxTurnsPerSession(st.config.maxTurnsPerSession);
+    setAutoCleanupSessions(st.config.autoCleanupSessions);
+  }
+
+  async function handleSwitchAiMode(mode: AiProviderMode) {
+    if (aiStatus?.mode === mode) return;
+    setSwitchingAiMode(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const res = await studioApi.updateAiProvider({ mode });
+      onAiUpdated(res.status);
+      syncAiFormFromStatus(res.status);
+      setInfo(
+        mode === 'agy'
+          ? 'موتور هوش مصنوعی به ایجنت AGY تغییر یافت (تولید صدا همچنان با Gemini API است).'
+          : 'موتور هوش مصنوعی به Gemini API تغییر یافت.'
+      );
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setSwitchingAiMode(false);
+    }
+  }
+
+  async function handleToggleAiConfig() {
+    const next = !openAiConfig;
+    setOpenAiConfig(next);
+    setErr(null);
+    if (next) {
+      try {
+        const st = await studioApi.getAiStatus();
+        onAiUpdated(st);
+        syncAiFormFromStatus(st);
+      } catch (e2) {
+        setErr(e2 instanceof Error ? e2.message : String(e2));
+      }
+    }
+  }
+
+  async function handleCheckAiConnection() {
+    setCheckingAi(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const res = await studioApi.checkAiConnection();
+      onAiUpdated(res.status);
+      if (res.status.agyInstalled && res.status.agyAuthenticated) {
+        setInfo('اتصال Antigravity CLI (agy) برقرار و آماده اجرا است.');
+      } else {
+        setErr(res.status.agyStatusMessage || 'agy متصل نیست.');
+      }
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setCheckingAi(false);
+    }
+  }
+
+  async function handleSaveAiConfig(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingAi(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const res = await studioApi.updateAiProvider({
+        agyBinaryPath: agyBinaryPath.trim() || 'agy',
+        agyModel: agyModel.trim(),
+        agyEffort,
+        agyTimeoutSec: Math.min(900, Math.max(30, Number(agyTimeoutSec) || 300)),
+        useAgyForAlign,
+        sessionStrategy,
+        maxTurnsPerSession: Math.min(10, Math.max(1, Number(maxTurnsPerSession) || 3)),
+        autoCleanupSessions,
+      });
+      onAiUpdated(res.status);
+      syncAiFormFromStatus(res.status);
+      setInfo('تنظیمات ایجنت AGY و مدیریت سشن‌ها ذخیره شد.');
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setSavingAi(false);
+    }
+  }
+
+  async function handleResetAiSessions() {
+    setResettingSessions(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const res = await studioApi.resetAiSessions();
+      onAiUpdated(res.status);
+      setInfo(
+        `سشن‌های ایجنت ریست شدند (${res.cleanedCount.toLocaleString('fa-IR')} سشن پاکسازی شد).`
+      );
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setResettingSessions(false);
+    }
+  }
+
+  const aiMode = aiStatus?.mode ?? 'api';
+  const agyReady = Boolean(aiStatus?.agyInstalled && aiStatus?.agyAuthenticated);
+  const agyDotColor = !aiStatus?.agyInstalled
+    ? 'bg-rose-400'
+    : agyReady
+      ? 'bg-emerald-400'
+      : 'bg-amber-400';
+
   return (
     <div className="border-b border-slate-800 bg-slate-900/90 px-4 py-2.5 text-sm">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
@@ -153,6 +293,53 @@ export const FlowStatusBar: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Instant AI Engine Toggle: API vs AGY Agent */}
+          <div
+            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5"
+            title="انتخاب موتور تولید سناریو و دکوپاژ (تولید صدا همیشه از Gemini API استفاده می‌کند)"
+          >
+            <button
+              type="button"
+              disabled={switchingAiMode}
+              onClick={() => void handleSwitchAiMode('api')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                aiMode === 'api'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <KeyRound className="h-3 w-3" />
+              Gemini API
+            </button>
+            <button
+              type="button"
+              disabled={switchingAiMode}
+              onClick={() => void handleSwitchAiMode('agy')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                aiMode === 'agy'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Bot className="h-3 w-3" />
+              ایجنت AGY
+              <span className={`h-1.5 w-1.5 rounded-full ${agyDotColor}`} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleAiConfig()}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold border transition ${
+              aiMode === 'agy'
+                ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40 hover:bg-emerald-500/25'
+                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+            }`}
+          >
+            <Cpu className="h-3.5 w-3.5" />
+            تنظیمات AGY
+          </button>
+
           <button
             type="button"
             onClick={() => void handleCheckConnection()}
@@ -293,6 +480,253 @@ export const FlowStatusBar: React.FC<{
             <button
               type="button"
               onClick={() => setOpenConfig(false)}
+              className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+            >
+              بستن
+            </button>
+          </div>
+        </form>
+      )}
+
+      {openAiConfig && (
+        <form
+          onSubmit={handleSaveAiConfig}
+          className="mx-auto mt-2.5 max-w-7xl space-y-4 rounded-xl border border-slate-700 bg-slate-950 p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Terminal className="h-4 w-4 text-emerald-400" />
+              <span className="text-xs font-bold text-white">
+                تنظیمات اتصال به Antigravity CLI (<span className="font-mono text-emerald-300">agy</span>) و مدیریت سشن‌ها
+              </span>
+              <span className="rounded-full border border-indigo-700/60 bg-indigo-950/70 px-2.5 py-0.5 text-[11px] text-indigo-200">
+                تولید صدا (TTS) همیشه از Gemini API استفاده می‌کند
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={checkingAi}
+              onClick={() => void handleCheckAiConnection()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/35 disabled:opacity-50"
+            >
+              <PlugZap className="h-3.5 w-3.5" />
+              {checkingAi ? 'در حال بررسی...' : 'بررسی اتصال agy'}
+            </button>
+          </div>
+
+          {/* CLI Binary & Auth Status */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-slate-400">
+                وضعیت CLI:{' '}
+                <strong className={aiStatus?.agyInstalled ? 'text-emerald-300' : 'text-rose-300'}>
+                  {aiStatus?.agyInstalled ? 'نصب‌شده' : 'یافت نشد'}
+                </strong>
+              </span>
+              {aiStatus?.agyResolvedPath && (
+                <span className="font-mono text-[11px] text-slate-400" dir="ltr">
+                  {aiStatus.agyResolvedPath}
+                </span>
+              )}
+              <span className="text-slate-400">
+                ورود به اکانت:{' '}
+                <strong
+                  className={
+                    aiStatus?.agyAuthenticated === true
+                      ? 'text-emerald-300'
+                      : aiStatus?.agyAuthenticated === false
+                        ? 'text-rose-300'
+                        : 'text-amber-300'
+                  }
+                >
+                  {aiStatus?.agyAuthenticated === true
+                    ? 'متصل'
+                    : aiStatus?.agyAuthenticated === false
+                      ? 'نیاز به ورود (agy login)'
+                      : 'بررسی نشده'}
+                </strong>
+              </span>
+            </div>
+            {aiStatus?.agyStatusMessage && (
+              <span className="text-[11px] text-slate-400">{aiStatus.agyStatusMessage}</span>
+            )}
+          </div>
+
+          {/* Session Isolation & Token Control */}
+          <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-200">
+                مدیریت سشن‌ها (جلوگیری از توکن‌سوزی و انباشت کانتکست)
+              </span>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+                <span>
+                  اجراها: <strong className="text-white">{aiStatus?.sessions.totalRuns ?? 0}</strong>
+                </span>
+                <span>
+                  سشن فعال:{' '}
+                  <strong className="text-indigo-300">
+                    {aiStatus?.sessions.activeEpisodeSessions ?? 0}
+                  </strong>
+                </span>
+                <span>
+                  پاکسازی‌شده:{' '}
+                  <strong className="text-emerald-300">
+                    {aiStatus?.sessions.cleanedConversations ?? 0}
+                  </strong>
+                </span>
+                {aiStatus?.sessions.lastRunTokens !== null &&
+                  aiStatus?.sessions.lastRunTokens !== undefined && (
+                    <span>
+                      توکن آخرین اجرا:{' '}
+                      <strong className="text-amber-300">
+                        {aiStatus.sessions.lastRunTokens.toLocaleString('fa-IR')}
+                      </strong>
+                    </span>
+                  )}
+                <button
+                  type="button"
+                  disabled={resettingSessions}
+                  onClick={() => void handleResetAiSessions()}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {resettingSessions ? 'در حال پاکسازی...' : 'پاکسازی و ریست سشن‌ها'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs">
+                <input
+                  type="radio"
+                  name="sessionStrategy"
+                  checked={sessionStrategy === 'fresh'}
+                  onChange={() => setSessionStrategy('fresh')}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-emerald-300">
+                    سشن مستقل در هر درخواست (پیشنهادی)
+                  </strong>
+                  <span className="text-[11px] text-slate-400">
+                    هر اجرا در یک سشن تازه و خالی؛ کمترین مصرف توکن.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs">
+                <input
+                  type="radio"
+                  name="sessionStrategy"
+                  checked={sessionStrategy === 'per-episode'}
+                  onChange={() => setSessionStrategy('per-episode')}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-indigo-300">سشن جدا برای هر قسمت</strong>
+                  <span className="text-[11px] text-slate-400">
+                    فقط اصلاح همان قسمت تا سقف نوبت مجاز ادامه می‌یابد، سپس سشن چرخش می‌کند.
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-300">سقف نوبت هر سشن</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    disabled={sessionStrategy !== 'per-episode'}
+                    value={maxTurnsPerSession}
+                    onChange={(e) => setMaxTurnsPerSession(Number(e.target.value) || 3)}
+                    className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-center text-xs text-white disabled:opacity-40"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={autoCleanupSessions}
+                    onChange={(e) => setAutoCleanupSessions(e.target.checked)}
+                  />
+                  پاکسازی خودکار سشن‌های موقت پس از اتمام
+                </label>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={useAgyForAlign}
+                    onChange={(e) => setUseAgyForAlign(e.target.checked)}
+                  />
+                  استفاده از agy برای هم‌ترازی صدا (Align)
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* CLI Execution Parameters */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">مسیر اجرای agy</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={agyBinaryPath}
+                onChange={(e) => setAgyBinaryPath(e.target.value)}
+                placeholder="agy"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">مدل اختیاری (--model)</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={agyModel}
+                onChange={(e) => setAgyModel(e.target.value)}
+                placeholder="پیش‌فرض اکانت"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">سطح استدلال (--effort)</label>
+              <select
+                value={agyEffort}
+                onChange={(e) => setAgyEffort(e.target.value as AgyEffort)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+              >
+                <option value="">پیش‌فرض</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="max">max</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">حداکثر زمان (ثانیه)</label>
+              <input
+                type="number"
+                min={30}
+                max={900}
+                value={agyTimeoutSec}
+                onChange={(e) => setAgyTimeoutSec(Number(e.target.value) || 300)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={savingAi}
+              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {savingAi ? 'در حال ذخیره...' : 'ذخیره تنظیمات AGY'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenAiConfig(false)}
               className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
             >
               بستن

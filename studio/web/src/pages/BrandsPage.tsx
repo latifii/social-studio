@@ -8,6 +8,7 @@ import {
   ensureMediaNonce,
   studioApi,
 } from '../api/client';
+import { CharactersPanel } from '../components/CharactersPanel';
 
 function createEmptyBrandDraft(presets: Array<{ name: string; data: Record<string, unknown> }>): BrandProfile {
   const firstPreset = presets[0]?.data as Partial<BrandProfile> | undefined;
@@ -731,6 +732,11 @@ export const BrandsPage: React.FC = () => {
         ) : (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-slate-400">
             برندی انتخاب نشده است. روی «ساخت برند جدید» کلیک کنید.
+          </div>
+        )}
+        {selectedSlug && (
+          <div className="mt-6">
+            <CharactersPanel brandSlug={selectedSlug} />
           </div>
         )}
       </section>

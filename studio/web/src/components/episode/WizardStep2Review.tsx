@@ -8,7 +8,32 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { CoverProps, CoverTemplateId, SceneKind, Script, StillMotion } from '@studio/schema';
+import type {
+  AiProviderMode,
+  CoverProps,
+  CoverTemplateId,
+  SceneKind,
+  Script,
+  StillMotion,
+} from '@studio/schema';
+
+function estimateSceneDurationSec(
+  scene: Script['scenes'][number],
+  linkedSegments: Script['segments']
+): { sec: number; isTarget: boolean } {
+  const target = scene.decoupage?.targetDurationSec;
+  if (typeof target === 'number' && Number.isFinite(target) && target > 0) {
+    return { sec: Math.round(target * 10) / 10, isTarget: true };
+  }
+  const words = linkedSegments
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const est = Math.max(2, Math.round(words / 2.4));
+  return { sec: est, isTarget: false };
+}
 
 export const WizardStep2Review: React.FC<{
   episodeId: string;
@@ -17,6 +42,7 @@ export const WizardStep2Review: React.FC<{
   coverProps: CoverProps;
   formatId: string;
   scriptApproved: boolean;
+  aiMode?: AiProviderMode;
   revising: boolean;
   onChangeScript: (next: Script) => void;
   onChangeHashtagsText: (next: string) => void;
@@ -33,6 +59,7 @@ export const WizardStep2Review: React.FC<{
   coverProps,
   formatId,
   scriptApproved,
+  aiMode = 'api',
   revising,
   onChangeScript,
   onChangeHashtagsText,
@@ -103,6 +130,15 @@ export const WizardStep2Review: React.FC<{
         className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-800/60 bg-indigo-950/30 p-4"
       >
         <Sparkles className="h-4 w-4 shrink-0 text-indigo-400" />
+        <span
+          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+            aiMode === 'agy'
+              ? 'border border-emerald-700/60 bg-emerald-950/70 text-emerald-300'
+              : 'border border-indigo-700/60 bg-indigo-950/70 text-indigo-300'
+          }`}
+        >
+          {aiMode === 'agy' ? 'اصلاح با ایجنت AGY' : 'اصلاح با Gemini API'}
+        </span>
         <input
           type="text"
           value={feedback}
@@ -113,9 +149,17 @@ export const WizardStep2Review: React.FC<{
         <button
           type="submit"
           disabled={revising || !feedback.trim()}
-          className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+          className={`rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-50 ${
+            aiMode === 'agy'
+              ? 'bg-emerald-600 hover:bg-emerald-500'
+              : 'bg-indigo-600 hover:bg-indigo-500'
+          }`}
         >
-          {revising ? 'در حال اعمال اصلاح...' : 'اعمال دستور اصلاحی'}
+          {revising
+            ? 'در حال اعمال اصلاح...'
+            : aiMode === 'agy'
+              ? 'اعمال اصلاح با AGY'
+              : 'اعمال دستور اصلاحی'}
         </button>
       </form>
 
@@ -154,10 +198,37 @@ export const WizardStep2Review: React.FC<{
 
       {/* Scene Cards with Narration + Full Decoupage */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-bold text-white">
-            کارت‌های سکانس و دکوپاژ ({script.scenes.length} سکانس)
-          </h4>
+        {(() => {
+          let totalSec = 0;
+          let clipCount = 0;
+          let clipSec = 0;
+          for (const sc of script.scenes) {
+            const linked = script.segments.filter((seg) => sc.segmentIds.includes(seg.id));
+            const { sec } = estimateSceneDurationSec(sc, linked);
+            totalSec += sec;
+            if (sc.kind === 'clip') {
+              clipCount += 1;
+              clipSec += sec;
+            }
+          }
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-bold text-white">
+                  کارت‌های سکانس و دکوپاژ ({script.scenes.length} سکانس)
+                </h4>
+                <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-300">
+                  کل تقریبی: ~{Math.round(totalSec)} ثانیه
+                </span>
+                {clipCount > 0 && (
+                  <span
+                    className="rounded-full border border-amber-500/40 bg-amber-950/40 px-2.5 py-0.5 text-[11px] text-amber-200"
+                    title="مدت نهایی بر اساس خروجی صوتی نریشن تعیین می‌شود؛ این عدد تخمین تقریبی برای مدیریت کریدیت ویدیو است."
+                  >
+                    ویدیو AI: {clipCount} کلیپ (~{Math.round(clipSec)} ثانیه تخمینی)
+                  </span>
+                )}
+              </div>
           <div className="flex gap-3">
             <button
               type="button"
@@ -188,11 +259,14 @@ export const WizardStep2Review: React.FC<{
               <Plus className="h-3.5 w-3.5" />
               افزودن سکانس جدید
             </button>
-          </div>
-        </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {script.scenes.map((sc, scIdx) => {
           const linkedSegments = script.segments.filter((seg) => sc.segmentIds.includes(seg.id));
+          const { sec: estSec } = estimateSceneDurationSec(sc, linkedSegments);
           return (
             <div
               key={sc.id}
@@ -268,12 +342,23 @@ export const WizardStep2Review: React.FC<{
                       }}
                       className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
                     >
-                      <option value="kenburns-in">kenburns-in</option>
-                      <option value="kenburns-out">kenburns-out</option>
-                      <option value="pan">pan</option>
-                      <option value="none">none</option>
+                      <option value="kenburns-in">kenburns-in (زوم به داخل)</option>
+                      <option value="kenburns-out">kenburns-out (زوم به بیرون)</option>
+                      <option value="pan">pan (حرکت افقی)</option>
+                      <option value="none">none (ثابت)</option>
                     </select>
                   )}
+
+                  <span
+                    className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] ${
+                      sc.kind === 'clip'
+                        ? 'border-amber-500/40 bg-amber-950/40 text-amber-200'
+                        : 'border-slate-700 bg-slate-950 text-slate-300'
+                    }`}
+                    title="مدت تخمینی سکانس (تعیین نهایی بر اساس طول نریشن صوتی است)"
+                  >
+                    ~{estSec} ثانیه
+                  </span>
                 </div>
 
                 {script.scenes.length > 1 && (
@@ -319,7 +404,7 @@ export const WizardStep2Review: React.FC<{
               </div>
 
               {/* Full Decoupage Editor */}
-              <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800/80 bg-slate-950/70 p-3 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800/80 bg-slate-950/70 p-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">لوکیشن و فضا</label>
                   <input
@@ -330,12 +415,10 @@ export const WizardStep2Review: React.FC<{
                       next[scIdx] = {
                         ...sc,
                         decoupage: {
+                          ...sc.decoupage,
                           setting: e.target.value,
                           camera: sc.decoupage?.camera ?? 'کلوزآپ ملایم',
                           action: sc.decoupage?.action ?? 'حرکت سوژه در کادر',
-                          overlayNote: sc.decoupage?.overlayNote,
-                          visualPrompt: sc.decoupage?.visualPrompt,
-                          targetDurationSec: sc.decoupage?.targetDurationSec,
                         },
                       };
                       onChangeScript({ ...script, scenes: next });
@@ -354,12 +437,10 @@ export const WizardStep2Review: React.FC<{
                       next[scIdx] = {
                         ...sc,
                         decoupage: {
+                          ...sc.decoupage,
                           setting: sc.decoupage?.setting ?? 'فضای داخلی',
                           camera: e.target.value,
                           action: sc.decoupage?.action ?? 'حرکت سوژه در کادر',
-                          overlayNote: sc.decoupage?.overlayNote,
-                          visualPrompt: sc.decoupage?.visualPrompt,
-                          targetDurationSec: sc.decoupage?.targetDurationSec,
                         },
                       };
                       onChangeScript({ ...script, scenes: next });
@@ -368,58 +449,106 @@ export const WizardStep2Review: React.FC<{
                     className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                   />
                 </div>
-                <div>
+                <div className="md:col-span-2">
                   <label className="mb-1 block text-[11px] text-slate-400">رخداد بصری (Action)</label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={3}
                     value={sc.decoupage?.action ?? ''}
                     onChange={(e) => {
                       const next = [...script.scenes];
                       next[scIdx] = {
                         ...sc,
                         decoupage: {
+                          ...sc.decoupage,
                           setting: sc.decoupage?.setting ?? 'فضای داخلی',
                           camera: sc.decoupage?.camera ?? 'نمای متوسط',
                           action: e.target.value,
-                          overlayNote: sc.decoupage?.overlayNote,
-                          visualPrompt: sc.decoupage?.visualPrompt,
-                          targetDurationSec: sc.decoupage?.targetDurationSec,
                         },
                       };
                       onChangeScript({ ...script, scenes: next });
                     }}
                     placeholder="توضیح حرکت و کنش صحنه"
-                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                    className="w-full resize-y rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs leading-relaxed text-white"
                   />
                 </div>
                 {(sc.kind === 'clip' || sc.kind === 'still') && (
-                  <div className="md:col-span-3">
-                    <label className="mb-1 block text-[11px] text-indigo-300">
-                      پرامپت انگلیسی Flow (بدون متن روی تصویر)
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={sc.decoupage?.visualPrompt ?? ''}
-                      onChange={(e) => {
-                        const next = [...script.scenes];
-                        next[scIdx] = {
-                          ...sc,
-                          decoupage: {
-                            setting: sc.decoupage?.setting ?? 'Scene setting',
-                            camera: sc.decoupage?.camera ?? 'Medium shot',
-                            action: sc.decoupage?.action ?? 'Subject action',
-                            overlayNote: sc.decoupage?.overlayNote,
-                            visualPrompt: e.target.value,
-                            targetDurationSec: sc.decoupage?.targetDurationSec,
-                          },
-                        };
-                        onChangeScript({ ...script, scenes: next });
-                      }}
-                      placeholder="English prompt for Flow (no text on screen)..."
-                      className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
-                    />
-                  </div>
+                  <>
+                    <div>
+                      <label className="mb-1 block text-[11px] text-emerald-300">
+                        کاراکترهای این صحنه (خالی = بدون کاراکتر)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={(sc.decoupage?.characters ?? []).join(', ')}
+                        onChange={(e) => {
+                          const list = e.target.value
+                            .split(/[،,]/)
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const next = [...script.scenes];
+                          next[scIdx] = {
+                            ...sc,
+                            decoupage: {
+                              ...sc.decoupage,
+                              setting: sc.decoupage?.setting ?? 'فضای داخلی',
+                              camera: sc.decoupage?.camera ?? 'نمای متوسط',
+                              action: sc.decoupage?.action ?? 'حرکت سوژه در کادر',
+                              characters: list,
+                            },
+                          };
+                          onChangeScript({ ...script, scenes: next });
+                        }}
+                        placeholder="مثلاً char_sara (برای صحنه بدون کاراکتر خالی بگذارید)"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] text-amber-300">
+                        برچسب موشن روی تصویر (اختیاری، ۲-۴ کلمه)
+                      </label>
+                      <input
+                        type="text"
+                        value={sc.overlayBadge ?? ''}
+                        onChange={(e) => {
+                          const next = [...script.scenes];
+                          next[scIdx] = {
+                            ...sc,
+                            overlayBadge: e.target.value.trim() ? e.target.value : undefined,
+                          };
+                          onChangeScript({ ...script, scenes: next });
+                        }}
+                        placeholder="مثلاً: تلهٔ مقایسه یا ۱۵ میلیون ← ۲ میلیون"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="mb-1 block text-[11px] text-indigo-300">
+                        پرامپت انگلیسی Flow (بدون متن روی تصویر)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={sc.decoupage?.visualPrompt ?? ''}
+                        onChange={(e) => {
+                          const next = [...script.scenes];
+                          next[scIdx] = {
+                            ...sc,
+                            decoupage: {
+                              ...sc.decoupage,
+                              setting: sc.decoupage?.setting ?? 'Scene setting',
+                              camera: sc.decoupage?.camera ?? 'Medium shot',
+                              action: sc.decoupage?.action ?? 'Subject action',
+                              visualPrompt: e.target.value,
+                            },
+                          };
+                          onChangeScript({ ...script, scenes: next });
+                        }}
+                        placeholder="English prompt for Flow (no text on screen)..."
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                      />
+                    </div>
+                  </>
                 )}
               </div>
             </div>

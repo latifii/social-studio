@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { createAiRouter } from './routes/ai.routes.js';
 import { createBrandsRouter } from './routes/brands.routes.js';
+import { createCharactersRouter } from './routes/characters.routes.js';
 import { createEpisodesRouter } from './routes/episodes.routes.js';
 import { createEventsRouter } from './routes/events.routes.js';
 import { createFlowRouter } from './routes/flow.routes.js';
@@ -77,9 +79,11 @@ export function createExpressApp(runtime: StudioRuntime, options: AppOptions = {
   apiRouter.use(createBearerAuthMiddleware(session.token));
   apiRouter.use(createEventsRouter(runtime, session));
   apiRouter.use(createBrandsRouter(runtime));
+  apiRouter.use(createCharactersRouter(runtime));
   apiRouter.use(createEpisodesRouter(runtime, session));
   apiRouter.use(createJobsRouter(runtime));
   apiRouter.use(createFlowRouter(runtime));
+  apiRouter.use(createAiRouter(runtime));
   apiRouter.use(createReportsRouter(runtime));
   app.use('/api', apiRouter);
 

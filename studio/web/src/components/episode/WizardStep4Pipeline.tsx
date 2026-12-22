@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Player } from '@remotion/player';
 import {
   AlertTriangle,
@@ -124,9 +124,33 @@ export const WizardStep4Pipeline: React.FC<{
     flowStatus?.activeFlowAccountLabel || 'flow-2'
   );
   const [resumingFlow, setResumingFlow] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'live' | 'rendered'>('live');
+
+  const videoInputProps = useMemo(() => {
+    if (!detail.previewVideoProps) return null;
+    return {
+      ...detail.previewVideoProps,
+      format: (detail.episode.formatId === 'ListicleReel' ? 'ListicleReel' : 'ExplainerReel') as
+        | 'ListicleReel'
+        | 'ExplainerReel',
+      showSafeZoneGuides: showSafeZone,
+    };
+  }, [detail.previewVideoProps, detail.episode.formatId, showSafeZone]);
+
+  const coverInputProps = useMemo(() => {
+    if (!detail.previewCoverProps) return null;
+    return {
+      ...detail.previewCoverProps,
+      showGuides: showSafeZone,
+    };
+  }, [detail.previewCoverProps, showSafeZone]);
 
   const pipelineState: PipelineState = detail.episode.pipelineState;
   const activeStageIdx = stageIndex(pipelineState.stage);
+  const failedStageIdx = pipelineState.failedStage ? stageIndex(pipelineState.failedStage) : -1;
+  const failedStageLabel = pipelineState.failedStage
+    ? PIPELINE_STAGES.find((s) => s.id === pipelineState.failedStage)?.label
+    : undefined;
   const isPausedForFlow =
     pipelineState.stage === 'paused_for_flow' || Boolean(flowStatus?.mediaQueuePaused);
 
@@ -135,6 +159,15 @@ export const WizardStep4Pipeline: React.FC<{
   const renderedCover = detail.artifacts.find((a) => a.step === 'cover');
   const packageArt = detail.artifacts.find((a) => a.step === 'package');
   const activeJobs = detail.jobs.filter((j) => j.status === 'queued' || j.status === 'running');
+  const hasPartialProgress =
+    assetArtifacts.length > 0 ||
+    captionsDraft.length > 0 ||
+    Boolean(renderedCover) ||
+    Boolean(renderedVideo);
+  const canResumeFromFailure =
+    !pipelineState.active &&
+    (pipelineState.stage === 'failed' ||
+      (pipelineState.stage === 'idle' && (Boolean(pipelineState.lastError) || hasPartialProgress)));
 
   const galleryShotKeys = Array.from(
     new Set([
@@ -186,6 +219,27 @@ export const WizardStep4Pipeline: React.FC<{
                 <Square className="h-3.5 w-3.5" />
                 توقف خط تولید
               </button>
+            ) : canResumeFromFailure ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onResumePipeline}
+                  disabled={!detail.episode.scriptApproved || !detail.episode.audioApproved}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  ادامه از جای خطا (حفظ فایل‌های ساخته‌شده)
+                </button>
+                <button
+                  type="button"
+                  onClick={onStartPipeline}
+                  disabled={!detail.episode.scriptApproved || !detail.episode.audioApproved}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  شروع مجدد (با کش)
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -203,9 +257,13 @@ export const WizardStep4Pipeline: React.FC<{
         {/* 6 Stages Visual Stepper */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {PIPELINE_STAGES.map((st, idx) => {
+            const isFailedHere =
+              pipelineState.stage === 'failed' && pipelineState.failedStage === st.id;
             const isDone =
               pipelineState.stage === 'done' ||
-              (activeStageIdx > idx && pipelineState.stage !== 'failed');
+              (pipelineState.stage === 'failed'
+                ? failedStageIdx > idx
+                : activeStageIdx > idx);
             const isCurrent = pipelineState.stage === st.id;
             const isPausedHere = isPausedForFlow && st.id === 'media_gen';
             return (
@@ -214,14 +272,18 @@ export const WizardStep4Pipeline: React.FC<{
                 className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
                   isPausedHere
                     ? 'border-amber-600 bg-amber-950/60 text-amber-200'
-                    : isDone
-                      ? 'border-emerald-700 bg-emerald-950/60 text-emerald-200'
-                      : isCurrent
-                        ? 'border-indigo-500 bg-indigo-950/70 text-indigo-100'
-                        : 'border-slate-800 bg-slate-950 text-slate-500'
+                    : isFailedHere
+                      ? 'border-rose-600 bg-rose-950/70 text-rose-200'
+                      : isDone
+                        ? 'border-emerald-700 bg-emerald-950/60 text-emerald-200'
+                        : isCurrent
+                          ? 'border-indigo-500 bg-indigo-950/70 text-indigo-100'
+                          : 'border-slate-800 bg-slate-950 text-slate-500'
                 }`}
               >
-                {isDone ? (
+                {isFailedHere ? (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                ) : isDone ? (
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 ) : isCurrent && pipelineState.active ? (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />
@@ -235,8 +297,29 @@ export const WizardStep4Pipeline: React.FC<{
         </div>
 
         {pipelineState.lastError && (
-          <div className="rounded-xl border border-rose-800 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-200">
-            {pipelineState.lastError}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-800 bg-rose-950/60 px-4 py-3 text-xs text-rose-200">
+            <div className="space-y-1">
+              <div className="font-bold text-rose-100">
+                {failedStageLabel ? `خطا در مرحله «${failedStageLabel}»` : 'خطا در خط تولید'}
+              </div>
+              <div className="font-mono text-[11px] text-rose-200/90" dir="ltr">
+                {pipelineState.lastError}
+              </div>
+              <div className="text-[11px] text-rose-300/80">
+                فایل‌ها و شات‌هایی که تا اینجا ساخته شده‌اند در کش ذخیره هستند و در ادامه دوباره ساخته نمی‌شوند.
+              </div>
+            </div>
+            {!pipelineState.active && !isPausedForFlow && (
+              <button
+                type="button"
+                onClick={onResumePipeline}
+                disabled={!detail.episode.scriptApproved || !detail.episode.audioApproved}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                تلاش مجدد و ادامه از همین مرحله
+              </button>
+            )}
           </div>
         )}
 
@@ -356,69 +439,124 @@ export const WizardStep4Pipeline: React.FC<{
               <Film className="h-4 w-4 text-indigo-400" />
               پیش‌نمایش زنده Remotion (ویدیو و کاور)
             </h4>
-            <button
-              type="button"
-              onClick={onToggleSafeZone}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
-                showSafeZone
-                  ? 'border-rose-500 bg-rose-950/60 text-rose-200'
-                  : 'border-slate-700 bg-slate-950 text-slate-300'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              Safe Zone
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {(renderedVideo || renderedCover) && (
+                <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('live')}
+                    className={`rounded-md px-2.5 py-1 font-semibold ${
+                      previewMode === 'live'
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    پیش‌نمایش زنده
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('rendered')}
+                    className={`rounded-md px-2.5 py-1 font-semibold ${
+                      previewMode === 'rendered'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    خروجی نهایی رندرشده
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={onToggleSafeZone}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs ${
+                  showSafeZone
+                    ? 'border-rose-500 bg-rose-950/60 text-rose-200'
+                    : 'border-slate-700 bg-slate-950 text-slate-300'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Safe Zone
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-4">
-            {detail.previewVideoProps ? (
-              <div className="overflow-hidden rounded-2xl border border-slate-700 shadow-2xl">
-                <Player
-                  component={
-                    detail.episode.formatId === 'ListicleReel' ? ListicleReel : ExplainerReel
-                  }
-                  inputProps={{
-                    ...detail.previewVideoProps,
-                    format:
-                      detail.episode.formatId === 'ListicleReel'
-                        ? 'ListicleReel'
-                        : 'ExplainerReel',
-                    showSafeZoneGuides: showSafeZone,
-                  }}
-                  durationInFrames={Math.max(
-                    30,
-                    Math.ceil((detail.previewVideoProps.durationMs / 1000) * 30)
-                  )}
-                  compositionWidth={1080}
-                  compositionHeight={1920}
-                  fps={30}
-                  controls
-                  style={{ width: 270, height: 480 }}
-                />
-              </div>
-            ) : (
-              <div className="flex h-80 w-60 items-center justify-center rounded-2xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
-                پس از آماده شدن صدا و شات‌ها، پیش‌نمایش ویدیو نمایش داده می‌شود.
-              </div>
-            )}
+          {previewMode === 'rendered' && (renderedVideo || renderedCover) ? (
+            <div className="flex flex-wrap justify-center gap-4">
+              {renderedVideo && (
+                <div className="overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl">
+                  <video
+                    key={renderedVideo.id}
+                    src={renderedVideo.url}
+                    controls
+                    playsInline
+                    style={{ width: 270, height: 480, objectFit: 'cover' }}
+                  />
+                </div>
+              )}
+              {renderedCover && (
+                <div className="overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl">
+                  <img
+                    key={renderedCover.id}
+                    src={renderedCover.url}
+                    alt="Rendered cover"
+                    style={{ width: 270, height: 480, objectFit: 'cover' }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap justify-center gap-4">
+              {videoInputProps ? (
+                <div
+                  dir="ltr"
+                  className="overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl"
+                >
+                  <Player
+                    component={
+                      detail.episode.formatId === 'ListicleReel' ? ListicleReel : ExplainerReel
+                    }
+                    inputProps={videoInputProps}
+                    durationInFrames={Math.max(
+                      30,
+                      Math.ceil((videoInputProps.durationMs / 1000) * 30)
+                    )}
+                    compositionWidth={1080}
+                    compositionHeight={1920}
+                    fps={30}
+                    controls
+                    initiallyShowControls
+                    style={{ width: 270, height: 480 }}
+                  />
+                </div>
+              ) : (
+                <div className="flex h-80 w-60 items-center justify-center rounded-2xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+                  پس از آماده شدن صدا و شات‌ها، پیش‌نمایش ویدیو نمایش داده می‌شود.
+                </div>
+              )}
 
-            {detail.previewCoverProps && (
-              <div className="overflow-hidden rounded-2xl border border-slate-700 shadow-2xl">
-                <Player
-                  component={DynamicCover}
-                  inputProps={{
-                    ...detail.previewCoverProps,
-                    showGuides: showSafeZone,
-                  }}
-                  durationInFrames={1}
-                  compositionWidth={1080}
-                  compositionHeight={1920}
-                  fps={30}
-                  style={{ width: 270, height: 480 }}
-                />
-              </div>
-            )}
-          </div>
+              {coverInputProps ? (
+                <div
+                  dir="ltr"
+                  className="overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl"
+                >
+                  <Player
+                    component={DynamicCover}
+                    inputProps={coverInputProps}
+                    durationInFrames={1}
+                    compositionWidth={1080}
+                    compositionHeight={1920}
+                    fps={30}
+                    style={{ width: 270, height: 480 }}
+                  />
+                </div>
+              ) : (
+                <div className="flex h-80 w-60 items-center justify-center rounded-2xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+                  پس از تولید تصویر خام کاور، پیش‌نمایش زنده کاور نمایش داده می‌شود.
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Manual Timestamps Fine-Tuning */}

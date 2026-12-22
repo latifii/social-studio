@@ -8,7 +8,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
-import type { EpisodeAudioConfig, Script } from '@studio/schema';
+import type { AiProviderMode, EpisodeAudioConfig, Script } from '@studio/schema';
 import type { ArtifactItem } from '../../api/client';
 
 const VOICE_OPTIONS = ['Bodi', 'Kore', 'Aoede', 'Charon', 'Fenrir', 'Puck', 'Leda', 'Orus'];
@@ -44,6 +44,7 @@ export const WizardStep3Voice: React.FC<{
   audioArtifact?: ArtifactItem;
   audioApproved: boolean;
   scriptApproved: boolean;
+  aiMode?: AiProviderMode;
   normalizedPreview: string | null;
   busyTts: boolean;
   busyApprove: boolean;
@@ -62,6 +63,7 @@ export const WizardStep3Voice: React.FC<{
   audioArtifact,
   audioApproved,
   scriptApproved,
+  aiMode = 'api',
   normalizedPreview,
   busyTts,
   busyApprove,
@@ -97,6 +99,11 @@ export const WizardStep3Voice: React.FC<{
           ) : (
             <span className="rounded-full border border-amber-700 bg-amber-950 px-3 py-1 text-xs font-semibold text-amber-300">
               در انتظار تأیید صدا
+            </span>
+          )}
+          {aiMode === 'agy' && (
+            <span className="rounded-full border border-indigo-700/60 bg-indigo-950/70 px-3 py-1 text-[11px] text-indigo-200">
+              تولید صدا (TTS) همچنان از Gemini API انجام می‌شود
             </span>
           )}
         </div>

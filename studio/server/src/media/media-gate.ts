@@ -180,6 +180,22 @@ export class MediaGate {
     const cachedShots: string[] = [];
 
     const forceSet = new Set(options?.forceShotKeys ?? []);
+    const existingActiveMediaJobs = this.ctx.jobsRepo
+      .list(episode.id)
+      .filter((j) => j.type === 'media_gen' && (j.status === 'queued' || j.status === 'running'));
+    const activeJobByShotKey = new Map<string, JobRow>();
+    for (const j of existingActiveMediaJobs) {
+      if (!j.payloadJson) continue;
+      try {
+        const p = JSON.parse(j.payloadJson) as { shot?: Shot };
+        if (p.shot?.shotKey && !activeJobByShotKey.has(p.shot.shotKey)) {
+          activeJobByShotKey.set(p.shot.shotKey, j);
+        }
+      } catch {
+        // ignore malformed payload
+      }
+    }
+
     for (const shot of shots) {
       const stylePrompt =
         shot.type === 'image'
@@ -193,7 +209,9 @@ export class MediaGate {
 
       const shotRefs = [...refSha256s];
       for (const rk of shot.referenceAssetKeys ?? []) {
-        if (this.ctx.storage.exists(rk)) {
+        if (rk.startsWith('asset:')) {
+          shotRefs.push(rk);
+        } else if (this.ctx.storage.exists(rk)) {
           shotRefs.push((await this.ctx.storage.stat(rk)).sha256);
         }
       }
@@ -222,6 +240,14 @@ export class MediaGate {
       }
 
       const maxCredits = resolveEffectiveMaxCredits(shot, brand.profile);
+      const existingPending = !forceSet.has(shot.shotKey)
+        ? activeJobByShotKey.get(shot.shotKey)
+        : undefined;
+      if (existingPending && existingPending.inputHash === inputHash) {
+        createdJobs.push({ job: existingPending, shot, resolvedPrompt, maxCredits });
+        continue;
+      }
+
       const job = this.ctx.jobsRepo.createJob({
         episodeId: episode.id,
         type: 'media_gen',

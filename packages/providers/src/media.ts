@@ -15,6 +15,26 @@ export interface MediaGenerateResult {
   creditsSpent?: number;
 }
 
+export interface FlowCharacterInfo {
+  name: string;
+  imagePath?: string;
+}
+
+export interface EnsureFlowCharacterParams {
+  name: string;
+  describe?: string;
+  image?: string;
+  look?: string;
+  aspectRatio?: '3:4' | '1:1' | '9:16' | '16:9' | '4:3';
+}
+
+export interface EnsureFlowCharacterResult {
+  name: string;
+  assetRef: string;
+  created: boolean;
+  localFilePath?: string;
+}
+
 export interface MediaProvider {
   readonly id: string;
   getStatus(): Promise<FlowAccountStatus>;
@@ -26,6 +46,8 @@ export interface MediaProvider {
   }): Promise<MediaGenerateResult>;
   waitJob(externalJobId: string): Promise<MediaGenerateResult>;
   downloadJob(externalJobId: string, outDir: string): Promise<string>;
+  listCharacters?(): Promise<FlowCharacterInfo[]>;
+  ensureCharacter?(params: EnsureFlowCharacterParams): Promise<EnsureFlowCharacterResult>;
 }
 
 export class NotImplementedMediaProviderError extends Error {

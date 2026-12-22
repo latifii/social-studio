@@ -5,3 +5,5 @@ export * from './transcribe.js';
 export * from './media.js';
 export * from './flow-mcp.js';
 export * from './script-gen.js';
+export * from './agy-cli.js';
+export * from './agy-script-gen.js';

@@ -53,9 +53,19 @@ This skill guides the Agent when creating scripts, planning shots, or generating
 1. Confirm `get_episode(episodeId)` shows `scriptApproved === true`.
 2. Call `flow_status` and pass the result to `sync_flow_status(...)` so the Web Studio shows live Flow credits.
    - If `flow_status` shows not signed in or 0 credits, pause and ask the operator to sign into the next Flow account in Chrome and click **«اکانت را عوض کردم، ادامه بده»** in the Web Studio.
-3. Call `request_media(episodeId, shots)` with `Shot[]` (optional `maxCredits`; omit/`null` to respect brand default or unlimited).
-4. For each item in `createdJobs`:
-   - Run `flow_generate` using the server-returned `resolvedPrompt`, `max_credits: item.maxCredits`, and `on_screen_text: false`.
+3. **Preserve Characters Across Episodes:**
+   - Call `flow_characters` to check existing saved characters in the Flow project.
+   - When a recurring character appears in a shot, pass `'asset:<character_title>'` in `reference_images` (and `outfit` if their clothes differ) on `flow_generate`. Do **not** chain shots to each other (`chain_previous` / `reference_previous`), so each shot stays independent while characters remain consistent across episodes.
+   - If a brand needs a new recurring character, create it once with `flow_character` so future episodes can reuse it.
+4. **Write Detailed, Cinematic Prompts:**
+   - Every `Shot.prompt` sent to `request_media` must be rich and specific in English, covering:
+     - **Subject & Action:** exact pose, expression, and movement.
+     - **Shot & Camera:** framing (close-up, medium, wide), angle, and camera move (slow push-in, pan, static).
+     - **Environment & Atmosphere:** setting, depth, foreground/background details, mood.
+     - **Lighting & Color:** light direction, contrast, shadows, and palette aligned with the brand's `videoStylePrompt`.
+5. Call `request_media(episodeId, shots)` with `Shot[]` (optional `maxCredits`; omit/`null` to respect brand default or unlimited).
+6. For each item in `createdJobs`:
+   - Run `flow_generate` using the server-returned `resolvedPrompt`, `max_credits: item.maxCredits`, `on_screen_text: false`, and any character `reference_images` / `outfit`.
    - Wait via `flow_wait` and download via `flow_download`.
    - Call `register_media(job.id, downloadedFilePath, externalJobId, creditsSpent)`.
 

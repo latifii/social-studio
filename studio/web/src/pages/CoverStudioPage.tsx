@@ -362,7 +362,8 @@ export const CoverStudioPage: React.FC<{
 
         {playerInputProps ? (
           <div
-            className={`relative overflow-hidden rounded-2xl border border-slate-700 shadow-2xl transition-all ${
+            dir="ltr"
+            className={`relative overflow-hidden rounded-2xl border border-slate-700 bg-black shadow-2xl transition-all ${
               aspectMode === '3:4' ? 'h-[432px] w-[324px]' : 'h-[576px] w-[324px]'
             }`}
           >

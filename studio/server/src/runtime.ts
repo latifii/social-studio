@@ -1,4 +1,5 @@
 import { GeminiScriptGenerator, LocalDiskStorageAdapter } from '@studio/providers';
+import { AiProviderManager } from './ai/ai-provider-manager.js';
 import { StudioPaths, createPresetLoader, resolveStudioPaths } from './config.js';
 import { DbConnection, openStudioDb } from './db/client.js';
 import { StudioEventBus } from './events.js';
@@ -23,6 +24,7 @@ export interface StudioRuntime {
   queue: JobQueue;
   mediaGate: MediaGate;
   flowMcpManager: FlowMcpManager;
+  aiProviderManager: AiProviderManager;
   scriptGenerator: GeminiScriptGenerator;
   pipeline: PipelineService;
   eventBus: StudioEventBus;
@@ -45,6 +47,7 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
   const eventBus = new StudioEventBus();
   const flowMcpManager = new FlowMcpManager(settingsRepo);
   const scriptGenerator = new GeminiScriptGenerator();
+  const aiProviderManager = new AiProviderManager(settingsRepo, scriptGenerator);
 
   const ctx: StudioContext = {
     paths,
@@ -56,8 +59,10 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
     jobsRepo,
     costLedgerRepo,
     settingsRepo,
+    db: conn.db,
     eventBus,
     flowMcpManager,
+    aiProviderManager,
     scriptGenerator,
   };
 
@@ -73,6 +78,7 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
     queue,
     mediaGate,
     flowMcpManager,
+    aiProviderManager,
     scriptGenerator,
     pipeline,
     eventBus,

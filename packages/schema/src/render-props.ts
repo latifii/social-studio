@@ -7,7 +7,12 @@ import {
   CoverTemplateIdSchema,
   VideoFormatIdSchema,
 } from './brand.js';
-import { SceneKindSchema, Script, StillMotionSchema } from './script.js';
+import {
+  SceneKindSchema,
+  SceneMotionGraphicSchema,
+  Script,
+  StillMotionSchema,
+} from './script.js';
 
 export const CoverPropsSchema = z.object({
   template: CoverTemplateIdSchema,
@@ -17,6 +22,7 @@ export const CoverPropsSchema = z.object({
   episodeLabel: z.string().optional(),
   rawImageKey: z.string().default(''),
   rawImagePrompt: z.string().optional(),
+  characters: z.array(z.string().min(1)).max(2).optional(),
 });
 
 export type CoverProps = z.infer<typeof CoverPropsSchema>;
@@ -46,7 +52,9 @@ export const VideoSceneSchema = z.object({
   endMs: z.number().positive(),
   assetKey: z.string().optional(),
   text: z.string().optional(),
+  overlayBadge: z.string().optional(),
   motion: StillMotionSchema.optional(),
+  motionGraphic: SceneMotionGraphicSchema.optional(),
 });
 
 export type VideoScene = z.infer<typeof VideoSceneSchema>;
@@ -101,6 +109,7 @@ export function buildVideoProps(params: {
   tailMs?: number;
   format?: VideoProps['format'];
   showSafeZoneGuides?: boolean;
+  allowMissingAssets?: boolean;
 }): VideoProps {
   const {
     script,
@@ -112,6 +121,7 @@ export function buildVideoProps(params: {
     tailMs = 600,
     format = brand.formats.default,
     showSafeZoneGuides = false,
+    allowMissingAssets = false,
   } = params;
 
   const durationMs = Math.max(1000, Math.round(narrationDurationMs + tailMs));
@@ -139,7 +149,7 @@ export function buildVideoProps(params: {
     const nextStart = idx < script.scenes.length - 1 ? rawStarts[idx + 1] : durationMs;
     const endMs = Math.max(startMs + 100, nextStart);
     const assetKey = scene.shotKey ? assetMap[scene.shotKey] : undefined;
-    if ((scene.kind === 'clip' || scene.kind === 'still') && !assetKey) {
+    if ((scene.kind === 'clip' || scene.kind === 'still') && !assetKey && !allowMissingAssets) {
       throw new Error(`Missing asset in assetMap for shotKey "${scene.shotKey}" (scene "${scene.id}")`);
     }
     return {
@@ -149,7 +159,9 @@ export function buildVideoProps(params: {
       endMs,
       assetKey,
       text: scene.onScreenText,
+      overlayBadge: scene.overlayBadge ?? scene.decoupage?.overlayNote,
       motion: scene.motion,
+      motionGraphic: scene.motionGraphic,
     };
   });
 

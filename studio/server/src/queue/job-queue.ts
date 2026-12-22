@@ -26,7 +26,9 @@ import {
 } from '@studio/schema';
 import { z } from 'zod';
 import { StudioPaths } from '../config.js';
+import type { StudioDb } from '../db/client.js';
 import { StudioEventBus } from '../events.js';
+import { AiProviderManager } from '../ai/ai-provider-manager.js';
 import { FlowMcpManager } from '../media/flow-mcp-manager.js';
 import {
   computeCoverTemplateHash,
@@ -58,8 +60,10 @@ export interface StudioContext {
   jobsRepo: JobsRepository;
   costLedgerRepo: CostLedgerRepository;
   settingsRepo: SettingsRepository;
+  db?: StudioDb;
   eventBus?: StudioEventBus;
   flowMcpManager?: FlowMcpManager;
+  aiProviderManager?: AiProviderManager;
   scriptGenerator?: GeminiScriptGenerator;
 }
 
@@ -393,10 +397,18 @@ export class JobQueue {
       const audioArtifact = this.ctx.artifactsRepo.getCurrent(episode.id, 'audio');
       if (!audioArtifact) throw new Error('Cannot run align before audio artifact exists');
 
+      const transcriber = this.ctx.aiProviderManager
+        ? this.ctx.aiProviderManager.getTranscribeProvider()
+        : new GeminiTranscribeProvider();
+      const transcribeModelKey =
+        transcriber.id === 'gemini-transcribe'
+          ? DEFAULT_TRANSCRIBE_MODEL
+          : `${DEFAULT_TRANSCRIBE_MODEL}:${transcriber.id}`;
+
       const inputHash = computeTimestampsInputHash({
         audioSha256: audioArtifact.sha256,
         narrationText: script.segments.map((s) => s.text).join('\n'),
-        transcribeModel: DEFAULT_TRANSCRIBE_MODEL,
+        transcribeModel: transcribeModelKey,
         alignmentVersion: ALIGNMENT_VERSION,
       });
 
@@ -406,7 +418,6 @@ export class JobQueue {
       }
 
       const audioPath = this.ctx.storage.resolveKey(audioArtifact.storageKey);
-      const transcriber = new GeminiTranscribeProvider();
       const tr = await transcriber.transcribe({
         audioPath,
         scriptText: script.segments.map((s) => s.text).join('\n'),

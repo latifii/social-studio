@@ -155,3 +155,27 @@ export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   valueJson: text('value_json').notNull(),
 });
+
+export const characters = sqliteTable(
+  'characters',
+  {
+    id: text('id').primaryKey(),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    episodeId: text('episode_id').references(() => episodes.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull().default('brand'), // 'brand' | 'episode'
+    source: text('source').notNull().default('manual'), // 'manual' | 'ai'
+    name: text('name').notNull(),
+    flowAssetTitle: text('flow_asset_title').notNull(),
+    description: text('description').notNull().default(''),
+    defaultOutfit: text('default_outfit').notNull().default(''),
+    referenceImageKey: text('reference_image_key'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [
+    index('characters_brand_idx').on(t.brandId),
+    index('characters_episode_idx').on(t.episodeId),
+  ]
+);

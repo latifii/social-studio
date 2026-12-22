@@ -1,10 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import { FlowAuthOrCreditError, probeAudioDurationMs } from '@studio/providers';
+import { characters } from '../db/schema.js';
 import {
   BrandProfile,
   CaptionWord,
   CaptionWordSchema,
   CoverProps,
   EpisodeBrief,
+  PipelineStage,
   PipelineState,
   Script,
   Shot,
@@ -75,8 +80,9 @@ export class PipelineService {
     coverProps: CoverProps | null;
     narrationDurationMs: number;
     captions: CaptionWord[];
+    characterAssetRefs?: string[];
   }): Promise<Shot[]> {
-    const { episodeId, script, brand, brief, coverProps, narrationDurationMs, captions } = params;
+    const { episodeId, script, brand, brief, coverProps, narrationDurationMs, captions, characterAssetRefs } = params;
 
     const segmentStartMs = new Map<string, number>();
     for (const word of captions) {
@@ -93,7 +99,91 @@ export class PipelineService {
 
     const shots: Shot[] = [];
     const seenKeys = new Set<string>();
-    const refKeys = (brief?.sourceImageKeys ?? []).filter((k) => this.ctx.storage.exists(k)).slice(0, 3);
+    // Use pre-synced Google Flow character asset refs ('asset:<name>') selectively per scene
+    // so Flow NEVER forces all characters into every single shot.
+    let charEntries: Array<{ slug: string; name: string; assetRef: string }> = [];
+    if (this.ctx.db) {
+      const episodeRow = this.ctx.episodesRepo.getById(episodeId);
+      if (episodeRow) {
+        const charRows = this.ctx.db
+          .select()
+          .from(characters)
+          .where(
+            and(
+              eq(characters.brandId, episodeRow.brandId),
+              or(isNull(characters.episodeId), eq(characters.episodeId, episodeId))
+            )
+          )
+          .all();
+        charEntries = charRows
+          .map((c) => {
+            const slug = c.flowAssetTitle.trim();
+            return { slug, name: c.name.trim(), assetRef: `asset:${slug}` };
+          })
+          .filter((c) => Boolean(c.slug));
+      }
+    }
+    if (charEntries.length === 0 && characterAssetRefs && characterAssetRefs.length > 0) {
+      charEntries = characterAssetRefs.map((ref) => {
+        const slug = ref.replace(/^asset:/i, '').trim();
+        return { slug, name: slug, assetRef: ref };
+      });
+    } else if (characterAssetRefs && characterAssetRefs.length > 0) {
+      // Prefer exact assetRef strings returned by ensureEpisodeCharactersInFlow
+      const refByLower = new Map(
+        characterAssetRefs.map((ref) => [ref.replace(/^asset:/i, '').trim().toLowerCase(), ref])
+      );
+      charEntries = charEntries.map((entry) => ({
+        ...entry,
+        assetRef: refByLower.get(entry.slug.toLowerCase()) ?? entry.assetRef,
+      }));
+    }
+
+    const resolveSceneCharRefs = (
+      explicitCharacters: string[] | undefined,
+      promptText: string,
+      actionText?: string
+    ): string[] => {
+      if (charEntries.length === 0) return [];
+
+      // Explicit per-scene casting (including [] = intentionally 0 characters!)
+      if (Array.isArray(explicitCharacters)) {
+        if (explicitCharacters.length === 0) return [];
+        const matched: string[] = [];
+        for (const requested of explicitCharacters) {
+          const needle = requested.replace(/^asset:/i, '').trim().toLowerCase();
+          if (!needle) continue;
+          const found = charEntries.find(
+            (c) =>
+              c.slug.toLowerCase() === needle ||
+              c.name.toLowerCase() === needle ||
+              c.slug.toLowerCase().replace(/^char_/, '') === needle
+          );
+          if (found) matched.push(found.assetRef);
+        }
+        return [...new Set(matched)].slice(0, 2);
+      }
+
+      // Legacy fallback when decoupage.characters is omitted:
+      // only attach characters that are actually referenced in the prompt or action
+      const haystack = `${promptText} ${actionText ?? ''}`.toLowerCase();
+      const matched: string[] = [];
+      for (const entry of charEntries) {
+        const slugLow = entry.slug.toLowerCase();
+        const shortSlug = slugLow.replace(/^char_/, '').replace(/_/g, ' ').trim();
+        const nameLow = entry.name.toLowerCase();
+        if (
+          (slugLow && haystack.includes(slugLow)) ||
+          (shortSlug.length >= 3 && haystack.includes(shortSlug)) ||
+          (nameLow.length >= 2 && haystack.includes(nameLow))
+        ) {
+          matched.push(entry.assetRef);
+        }
+      }
+      return [...new Set(matched)].slice(0, 2);
+    };
+
+    const briefRefKeys = (brief?.sourceImageKeys ?? []).filter((k) => this.ctx.storage.exists(k));
 
     for (let idx = 0; idx < script.scenes.length; idx++) {
       const scene = script.scenes[idx];
@@ -110,6 +200,13 @@ export class PipelineService {
         scene.decoupage?.action?.trim() ||
         `${script.title} visual scene ${scene.id}`;
 
+      const sceneCharRefs = resolveSceneCharRefs(
+        scene.decoupage?.characters,
+        prompt,
+        scene.decoupage?.action
+      );
+      const sceneRefKeys = [...new Set([...sceneCharRefs, ...briefRefKeys])].slice(0, 3);
+
       if (scene.kind === 'clip') {
         shots.push({
           shotKey: scene.shotKey,
@@ -117,7 +214,7 @@ export class PipelineService {
           prompt,
           aspectRatio: '9:16',
           durationSec,
-          ...(refKeys.length > 0 ? { referenceAssetKeys: refKeys } : {}),
+          ...(sceneRefKeys.length > 0 ? { referenceAssetKeys: sceneRefKeys } : {}),
         });
       } else {
         shots.push({
@@ -125,7 +222,7 @@ export class PipelineService {
           type: 'image',
           prompt,
           aspectRatio: '9:16',
-          ...(refKeys.length > 0 ? { referenceAssetKeys: refKeys } : {}),
+          ...(sceneRefKeys.length > 0 ? { referenceAssetKeys: sceneRefKeys } : {}),
         });
       }
     }
@@ -137,16 +234,104 @@ export class PipelineService {
       (existingCoverAsset && this.ctx.storage.exists(existingCoverAsset.storageKey));
 
     if (coverProps && !hasCoverFile) {
+      const coverPrompt = coverProps.rawImagePrompt?.trim() || brand.media.coverStylePrompt;
+      const coverCharRefs = resolveSceneCharRefs(coverProps.characters, coverPrompt);
+      const coverRefKeys = [...new Set([...coverCharRefs, ...briefRefKeys])].slice(0, 3);
       shots.push({
         shotKey: 'cover',
         type: 'image',
-        prompt: coverProps.rawImagePrompt?.trim() || brand.media.coverStylePrompt,
+        prompt: coverPrompt,
         aspectRatio: '9:16',
-        ...(refKeys.length > 0 ? { referenceAssetKeys: refKeys } : {}),
+        ...(coverRefKeys.length > 0 ? { referenceAssetKeys: coverRefKeys } : {}),
       });
     }
 
     return shots;
+  }
+
+  /**
+   * Ensure each brand/episode character is created ONCE in Google Flow's Characters section
+   * (via flow_characters + flow_character) and return 'asset:<name>' references for scenes.
+   */
+  private async ensureEpisodeCharactersInFlow(
+    episodeId: string,
+    brandId: string,
+    brandSlug: string,
+    brandProfile: BrandProfile
+  ): Promise<string[]> {
+    if (!this.ctx.db || !this.ctx.flowMcpManager) return [];
+
+    const charRows = this.ctx.db
+      .select()
+      .from(characters)
+      .where(
+        and(
+          eq(characters.brandId, brandId),
+          or(isNull(characters.episodeId), eq(characters.episodeId, episodeId))
+        )
+      )
+      .all();
+
+    if (charRows.length === 0) return [];
+
+    const provider = await this.ctx.flowMcpManager.getProvider();
+    const assetRefs: string[] = [];
+
+    for (const c of charRows) {
+      const cleanName = c.flowAssetTitle.trim().slice(0, 60);
+      if (!cleanName) continue;
+
+      if (!provider.ensureCharacter) {
+        assetRefs.push(`asset:${cleanName}`);
+        continue;
+      }
+
+      const hasLocalImage = Boolean(
+        c.referenceImageKey && this.ctx.storage.exists(c.referenceImageKey)
+      );
+      const lookText = [c.description, c.defaultOutfit ? `Wearing: ${c.defaultOutfit}` : '']
+        .filter(Boolean)
+        .join('. ');
+      const describeText = [
+        lookText || c.name,
+        brandProfile.media.videoStylePrompt ? `Style: ${brandProfile.media.videoStylePrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('. ');
+
+      const ensured = await provider.ensureCharacter({
+        name: cleanName,
+        ...(hasLocalImage && c.referenceImageKey
+          ? {
+              image: this.ctx.storage.resolveKey(c.referenceImageKey),
+              look: lookText || undefined,
+            }
+          : {
+              describe: describeText,
+              aspectRatio: '3:4',
+            }),
+      });
+
+      // If Flow generated a portrait and we don't have a local preview yet, save it for the UI
+      if (!hasLocalImage && ensured.localFilePath && fs.existsSync(ensured.localFilePath)) {
+        try {
+          const ext = path.extname(ensured.localFilePath).toLowerCase() || '.png';
+          const key = `brands/${brandSlug}/characters/${c.id}${ext}`;
+          const meta = await this.ctx.storage.putBuffer(key, fs.readFileSync(ensured.localFilePath));
+          this.ctx.db
+            .update(characters)
+            .set({ referenceImageKey: meta.storageKey, updatedAt: new Date() })
+            .where(eq(characters.id, c.id))
+            .run();
+        } catch {
+          // Non-fatal: character is already registered in Flow
+        }
+      }
+
+      assetRefs.push(ensured.assetRef);
+    }
+
+    return assetRefs;
   }
 
   private async runAlignAndBuildShots(episodeId: string): Promise<Shot[]> {
@@ -179,6 +364,14 @@ export class PipelineService {
     const coverProps = this.ctx.episodesRepo.parseCoverProps(episode);
     const brief = this.ctx.episodesRepo.parseBrief(episode);
 
+    // Sync characters ONCE into Google Flow's Characters section before building scene shots
+    const characterAssetRefs = await this.ensureEpisodeCharactersInFlow(
+      episodeId,
+      episode.brandId,
+      brand.slug,
+      brand.profile
+    );
+
     return this.buildLockedShots({
       episodeId,
       script,
@@ -187,13 +380,56 @@ export class PipelineService {
       coverProps,
       narrationDurationMs,
       captions,
+      characterAssetRefs,
+    });
+  }
+
+  private cancelQueuedMediaJobs(episodeId: string): void {
+    const queuedMedia = this.ctx.jobsRepo
+      .list(episodeId)
+      .filter((j) => j.type === 'media_gen' && j.status === 'queued');
+    for (const j of queuedMedia) {
+      this.queue.cancelJob(j.id);
+    }
+  }
+
+  private handleRunError(
+    episodeId: string,
+    startedAt: string,
+    failedStage: PipelineStage,
+    err: unknown
+  ): void {
+    if (this.isCancelled(episodeId)) return;
+    if (err instanceof FlowAuthOrCreditError) {
+      this.setState(episodeId, {
+        active: true,
+        stage: 'paused_for_flow',
+        failedStage,
+        startedAt,
+        lastError: err.message,
+      });
+      return;
+    }
+    // Stop remaining queued media jobs so they don't run orphaned after failure;
+    // clicking "ادامه از جای خطا" will re-queue only the missing shots.
+    if (failedStage === 'media_gen') {
+      this.cancelQueuedMediaJobs(episodeId);
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    this.setState(episodeId, {
+      active: false,
+      stage: 'failed',
+      failedStage,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      lastError: msg,
     });
   }
 
   private async continueAfterMedia(
     episodeId: string,
     startedAt: string,
-    options: { skipVideoIfCoverOnly?: boolean } = {}
+    options: { skipVideoIfCoverOnly?: boolean; onStage?: (s: PipelineStage) => void } = {}
   ): Promise<void> {
     if (this.isCancelled(episodeId)) return;
 
@@ -209,6 +445,7 @@ export class PipelineService {
         });
       }
       if (coverProps.rawImageKey && this.ctx.storage.exists(coverProps.rawImageKey)) {
+        options.onStage?.('render_cover');
         this.setState(episodeId, { active: true, stage: 'render_cover', startedAt });
         await this.queue.enqueueAndWait({ episodeId, type: 'render_cover' });
       }
@@ -217,17 +454,20 @@ export class PipelineService {
     if (this.isCancelled(episodeId)) return;
 
     if (!options.skipVideoIfCoverOnly) {
+      options.onStage?.('render_video');
       this.setState(episodeId, { active: true, stage: 'render_video', startedAt });
       await this.queue.enqueueAndWait({ episodeId, type: 'render_video' });
     }
 
     if (this.isCancelled(episodeId)) return;
 
+    options.onStage?.('qa');
     this.setState(episodeId, { active: true, stage: 'qa', startedAt });
     await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl);
 
     if (this.isCancelled(episodeId)) return;
 
+    options.onStage?.('package');
     this.setState(episodeId, { active: true, stage: 'package', startedAt });
     await buildEpisodePackage(this.ctx, episodeId, {});
 
@@ -260,12 +500,14 @@ export class PipelineService {
     this.setState(episodeId, { active: true, stage: 'align', startedAt });
 
     return this.launchRun(episodeId, async () => {
+      let currentStage: PipelineStage = 'align';
       try {
         if (this.isCancelled(episodeId)) return;
         const shots = await this.runAlignAndBuildShots(episodeId);
 
         if (this.isCancelled(episodeId)) return;
         if (shots.length > 0) {
+          currentStage = 'media_gen';
           this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
           const reqRes = await this.mediaGate.requestMedia(episodeId, shots);
           if (reqRes.createdJobs.length > 0) {
@@ -273,6 +515,7 @@ export class PipelineService {
               this.setState(episodeId, {
                 active: true,
                 stage: 'paused_for_flow',
+                failedStage: 'media_gen',
                 startedAt,
                 lastError: 'اتصال مستقیم flow-mcp تنظیم نشده است؛ منتظر تکمیل مدیا.',
               });
@@ -286,26 +529,13 @@ export class PipelineService {
           }
         }
 
-        await this.continueAfterMedia(episodeId, startedAt);
-      } catch (err) {
-        if (this.isCancelled(episodeId)) return;
-        if (err instanceof FlowAuthOrCreditError) {
-          this.setState(episodeId, {
-            active: true,
-            stage: 'paused_for_flow',
-            startedAt,
-            lastError: err.message,
-          });
-          return;
-        }
-        const msg = err instanceof Error ? err.message : String(err);
-        this.setState(episodeId, {
-          active: false,
-          stage: 'failed',
-          startedAt,
-          finishedAt: new Date().toISOString(),
-          lastError: msg,
+        await this.continueAfterMedia(episodeId, startedAt, {
+          onStage: (s) => {
+            currentStage = s;
+          },
         });
+      } catch (err) {
+        this.handleRunError(episodeId, startedAt, currentStage, err);
       }
     });
   }
@@ -327,17 +557,33 @@ export class PipelineService {
       });
     }
 
-    this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
+    const initialStage: PipelineStage =
+      prev.failedStage && prev.failedStage !== 'failed' && prev.failedStage !== 'idle'
+        ? prev.failedStage
+        : 'media_gen';
+    this.setState(episodeId, { active: true, stage: initialStage, startedAt });
 
     return this.launchRun(episodeId, async () => {
+      let currentStage: PipelineStage = initialStage;
       try {
         const steps = this.ctx.stepsRepo.listByEpisode(episodeId);
         const tsStep = steps.find((s) => s.step === 'timestamps');
         const tsArt = this.ctx.artifactsRepo.getCurrent(episodeId, 'timestamps');
+        const epNow = this.ctx.episodesRepo.getById(episodeId)!;
+        const existingSavedShots: Shot[] = epNow.shotsJson ? JSON.parse(epNow.shotsJson) : [];
 
-        if (!tsArt || !this.ctx.storage.exists(tsArt.storageKey) || tsStep?.status === 'stale') {
+        if (
+          !tsArt ||
+          !this.ctx.storage.exists(tsArt.storageKey) ||
+          tsStep?.status === 'stale' ||
+          tsStep?.status === 'failed' ||
+          existingSavedShots.length === 0
+        ) {
+          currentStage = 'align';
+          this.setState(episodeId, { active: true, stage: 'align', startedAt });
           const shots = await this.runAlignAndBuildShots(episodeId);
           if (shots.length > 0) {
+            currentStage = 'media_gen';
             this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
             const reqRes = await this.mediaGate.requestMedia(episodeId, shots);
             if (reqRes.createdJobs.length > 0) {
@@ -345,6 +591,7 @@ export class PipelineService {
                 this.setState(episodeId, {
                   active: true,
                   stage: 'paused_for_flow',
+                  failedStage: 'media_gen',
                   startedAt,
                   lastError: 'اتصال مستقیم flow-mcp تنظیم نشده است.',
                 });
@@ -358,17 +605,34 @@ export class PipelineService {
             }
           }
         } else {
-          // Wait for any queued/running media_gen jobs first
+          // Ensure all brand/episode characters exist in Google Flow before resuming media_gen
+          // (e.g. if an earlier character creation failed or the Flow project changed).
+          const brand = this.ctx.brandsRepo.getByIdAndVersion(epNow.brandId, epNow.brandVersionId);
+          if (brand) {
+            currentStage = 'media_gen';
+            this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
+            await this.ensureEpisodeCharactersInFlow(
+              episodeId,
+              epNow.brandId,
+              brand.slug,
+              brand.profile
+            );
+          }
+
+          // Wait for any already queued/running media_gen jobs first
           const pendingMediaJobs = this.ctx.jobsRepo
             .list(episodeId)
             .filter((j) => j.type === 'media_gen' && (j.status === 'queued' || j.status === 'running'))
             .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
           if (pendingMediaJobs.length > 0) {
+            currentStage = 'media_gen';
+            this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
             if (!this.ctx.flowMcpManager?.isConfigured()) {
               this.setState(episodeId, {
                 active: true,
                 stage: 'paused_for_flow',
+                failedStage: 'media_gen',
                 startedAt,
                 lastError: 'اتصال مستقیم flow-mcp تنظیم نشده است.',
               });
@@ -381,41 +645,37 @@ export class PipelineService {
             }
           }
 
-          // Also ensure any remaining unbuilt shots in shotsJson are requested & completed
-          const epNow = this.ctx.episodesRepo.getById(episodeId)!;
-          const savedShots: Shot[] = epNow.shotsJson ? JSON.parse(epNow.shotsJson) : [];
-          if (savedShots.length > 0) {
-            const reqRes = await this.mediaGate.requestMedia(episodeId, savedShots);
-            if (reqRes.createdJobs.length > 0) {
-              void this.queue.pump();
-              for (const item of reqRes.createdJobs) {
-                if (this.isCancelled(episodeId)) return;
-                await this.queue.waitForJob(item.job.id);
-              }
+          // Ensure any remaining unbuilt/failed shots in shotsJson are requested & completed
+          // (all already-completed shots are skipped automatically via inputHash cache)
+          const reqRes = await this.mediaGate.requestMedia(episodeId, existingSavedShots);
+          if (reqRes.createdJobs.length > 0) {
+            currentStage = 'media_gen';
+            this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
+            if (reqRes.mode !== 'direct-mcp') {
+              this.setState(episodeId, {
+                active: true,
+                stage: 'paused_for_flow',
+                failedStage: 'media_gen',
+                startedAt,
+                lastError: 'اتصال مستقیم flow-mcp تنظیم نشده است.',
+              });
+              return;
+            }
+            void this.queue.pump();
+            for (const item of reqRes.createdJobs) {
+              if (this.isCancelled(episodeId)) return;
+              await this.queue.waitForJob(item.job.id);
             }
           }
         }
 
-        await this.continueAfterMedia(episodeId, startedAt);
-      } catch (err) {
-        if (this.isCancelled(episodeId)) return;
-        if (err instanceof FlowAuthOrCreditError) {
-          this.setState(episodeId, {
-            active: true,
-            stage: 'paused_for_flow',
-            startedAt,
-            lastError: err.message,
-          });
-          return;
-        }
-        const msg = err instanceof Error ? err.message : String(err);
-        this.setState(episodeId, {
-          active: false,
-          stage: 'failed',
-          startedAt,
-          finishedAt: new Date().toISOString(),
-          lastError: msg,
+        await this.continueAfterMedia(episodeId, startedAt, {
+          onStage: (s) => {
+            currentStage = s;
+          },
         });
+      } catch (err) {
+        this.handleRunError(episodeId, startedAt, currentStage, err);
       }
     });
   }
@@ -481,7 +741,14 @@ export class PipelineService {
     this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
 
     return this.launchRun(episodeId, async () => {
+      let currentStage: PipelineStage = 'media_gen';
       try {
+        await this.ensureEpisodeCharactersInFlow(
+          episodeId,
+          episode.brandId,
+          brand.slug,
+          brand.profile
+        );
         const reqRes = await this.mediaGate.requestMedia(episodeId, allShots, {
           forceShotKeys: [shotKey],
         });
@@ -491,6 +758,7 @@ export class PipelineService {
             this.setState(episodeId, {
               active: true,
               stage: 'paused_for_flow',
+              failedStage: 'media_gen',
               startedAt,
               lastError: 'اتصال مستقیم flow-mcp تنظیم نشده است.',
             });
@@ -515,20 +783,24 @@ export class PipelineService {
               rawImageKey: coverAsset.storageKey,
             });
           }
+          currentStage = 'render_cover';
           this.setState(episodeId, { active: true, stage: 'render_cover', startedAt });
           await this.queue.enqueueAndWait({ episodeId, type: 'render_cover', force: true });
         } else {
+          currentStage = 'render_video';
           this.setState(episodeId, { active: true, stage: 'render_video', startedAt });
           await this.queue.enqueueAndWait({ episodeId, type: 'render_video', force: true });
         }
 
         if (this.isCancelled(episodeId)) return;
 
+        currentStage = 'qa';
         this.setState(episodeId, { active: true, stage: 'qa', startedAt });
         await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl);
 
         if (this.isCancelled(episodeId)) return;
 
+        currentStage = 'package';
         this.setState(episodeId, { active: true, stage: 'package', startedAt });
         await buildEpisodePackage(this.ctx, episodeId, {});
 
@@ -541,24 +813,7 @@ export class PipelineService {
           finishedAt: new Date().toISOString(),
         });
       } catch (err) {
-        if (this.isCancelled(episodeId)) return;
-        if (err instanceof FlowAuthOrCreditError) {
-          this.setState(episodeId, {
-            active: true,
-            stage: 'paused_for_flow',
-            startedAt,
-            lastError: err.message,
-          });
-          return;
-        }
-        const msg = err instanceof Error ? err.message : String(err);
-        this.setState(episodeId, {
-          active: false,
-          stage: 'failed',
-          startedAt,
-          finishedAt: new Date().toISOString(),
-          lastError: msg,
-        });
+        this.handleRunError(episodeId, startedAt, currentStage, err);
       }
     });
   }

@@ -28,6 +28,19 @@ const TOOL_DEFINITIONS = [
     },
   },
   {
+    name: 'list_characters',
+    description:
+      'List recurring characters for a brand (and optionally episode-specific characters when episodeId is provided).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'ASCII brand slug' },
+        episodeId: { type: 'string', description: 'Optional episode UUID to include episode-only characters' },
+      },
+      required: ['slug'],
+    },
+  },
+  {
     name: 'create_episode',
     description: 'Create a new episode under a brand.',
     inputSchema: {
@@ -141,6 +154,15 @@ export function createStudioMcpServer(httpClient: StudioHttpClient): Server {
       } else if (name === 'get_brand_context') {
         const { slug } = z.object({ slug: z.string().min(1) }).parse(args);
         result = await httpClient.request('GET', `/api/brands/${encodeURIComponent(slug)}`);
+      } else if (name === 'list_characters') {
+        const { slug, episodeId } = z
+          .object({ slug: z.string().min(1), episodeId: z.string().optional() })
+          .parse(args);
+        const query = episodeId ? `?episodeId=${encodeURIComponent(episodeId)}` : '';
+        result = await httpClient.request(
+          'GET',
+          `/api/brands/${encodeURIComponent(slug)}/characters${query}`
+        );
       } else if (name === 'create_episode') {
         const parsed = z
           .object({

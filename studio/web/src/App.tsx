@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart3, Clapperboard, Image as ImageIcon, Layers } from 'lucide-react';
 import {
+  AiProviderStatus,
   FlowStatus,
   StudioSseEvent,
   studioApi,
@@ -18,16 +19,21 @@ export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>('episodes');
   const [coverEpisodeId, setCoverEpisodeId] = useState<string | null>(null);
   const [flowStatus, setFlowStatus] = useState<FlowStatus | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiProviderStatus | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<StudioSseEvent | null>(null);
 
   useEffect(() => {
     void studioApi.getFlowStatus().then(setFlowStatus).catch(() => undefined);
+    void studioApi.getAiStatus().then(setAiStatus).catch(() => undefined);
 
     const unsub = subscribeStudioEvents((ev) => {
       setLastEvent(ev);
       if (ev.type === 'flow:updated' && ev.status) {
         setFlowStatus(ev.status as FlowStatus);
+      }
+      if (ev.type === 'ai:updated' && ev.status) {
+        setAiStatus(ev.status as AiProviderStatus);
       }
     }, setSseConnected);
 
@@ -38,8 +44,10 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-slate-950 text-slate-100" dir="rtl">
       <FlowStatusBar
         flowStatus={flowStatus}
+        aiStatus={aiStatus}
         sseConnected={sseConnected}
         onUpdated={setFlowStatus}
+        onAiUpdated={setAiStatus}
       />
 
       <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur">
@@ -112,6 +120,7 @@ export const App: React.FC = () => {
           <EpisodeWorkspacePage
             lastEvent={lastEvent}
             flowStatus={flowStatus}
+            aiStatus={aiStatus}
             onOpenCoverStudio={(epId) => {
               setCoverEpisodeId(epId);
               setTab('covers');

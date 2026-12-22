@@ -120,35 +120,61 @@ export class GeminiTtsProvider implements TtsProvider {
 
   public async synthesize(req: TtsSynthesizeRequest): Promise<TtsSynthesizeResult> {
     const apiKey = resolveGeminiApiKey();
-    const promptPrefix =
+    const styleDirective =
       req.stylePrompt?.trim() ||
-      'Speak at a natural, confident, well-paced conversational rhythm in Persian — engaging, warm, and clear:';
+      'Natural, confident, well-paced conversational rhythm in Persian — engaging, warm, and clear.';
+
+    const systemText = [
+      'You are a professional Persian voice-over narrator.',
+      `Delivery style & tone: ${styleDirective}`,
+      'CRITICAL: Speak ONLY the exact text provided in the user message verbatim in Persian. Do NOT read, repeat, translate, or announce these instructions or the tone description.',
+    ].join('\n');
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${req.model}:generateContent?key=${apiKey}`;
-    const body = {
-      contents: [{ parts: [{ text: `${promptPrefix}\n\n${req.text}` }] }],
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: req.voice },
-          },
+    const speechGenerationConfig = {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: req.voice },
         },
       },
     };
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const callTtsApi = async (includeSystemInstruction: boolean) => {
+      const body: Record<string, unknown> = {
+        contents: [{ role: 'user', parts: [{ text: req.text }] }],
+        generationConfig: speechGenerationConfig,
+      };
+      if (includeSystemInstruction) {
+        body.systemInstruction = { parts: [{ text: systemText }] };
+      }
 
-    const data = (await res.json()) as {
-      error?: unknown;
-      candidates?: Array<{
-        content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
-      }>;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as {
+        error?: { message?: string; status?: string };
+        candidates?: Array<{
+          content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+        }>;
+      };
+      return { res, data };
     };
+
+    let { res, data } = await callTtsApi(true);
+    if (!res.ok && res.status === 400) {
+      const errMsg = JSON.stringify(data.error ?? data).toLowerCase();
+      if (
+        errMsg.includes('systeminstruction') ||
+        errMsg.includes('system_instruction') ||
+        errMsg.includes('developer instruction')
+      ) {
+        // Fallback: send pure transcript only (never inject stylePrompt into spoken text)
+        ({ res, data } = await callTtsApi(false));
+      }
+    }
 
     if (!res.ok) {
       throw new Error(`Gemini TTS error (${res.status}): ${JSON.stringify(data.error ?? data)}`);

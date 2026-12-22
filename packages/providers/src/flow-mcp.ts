@@ -4,7 +4,14 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Shot } from '@studio/schema';
-import { FlowAccountStatus, MediaGenerateResult, MediaProvider } from './media.js';
+import {
+  EnsureFlowCharacterParams,
+  EnsureFlowCharacterResult,
+  FlowAccountStatus,
+  FlowCharacterInfo,
+  MediaGenerateResult,
+  MediaProvider,
+} from './media.js';
 
 export interface FlowMcpClientOptions {
   command: string;
@@ -55,6 +62,21 @@ function throwIfAuthOrCreditError(message?: string | null): void {
   if (kind) {
     throw new FlowAuthOrCreditError(kind, message);
   }
+}
+
+export function isFlowTabBusyError(message?: string | null): boolean {
+  if (!message) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('generation is running in the flow tab') ||
+    lower.includes('wait for it to finish (flow_wait)') ||
+    (lower.includes('flow tab') && lower.includes('flow_wait')) ||
+    lower.includes('another generation is already running')
+  );
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseToolTextJson(res: { content?: Array<{ type?: string; text?: string }>; isError?: boolean }): unknown {
@@ -185,6 +207,32 @@ export class FlowMcpClientMediaProvider implements MediaProvider {
     };
   }
 
+  /**
+   * Wait until any currently running generation in the Flow browser tab finishes
+   * by calling flow_wait (with no job_ids = wait for all active jobs).
+   */
+  private async waitForFlowTabIdle(maxWaitMs = 5 * 60_000): Promise<void> {
+    const client = await this.ensureConnected();
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+      const res = (await client.callTool({
+        name: 'flow_wait',
+        arguments: { timeout_seconds: 40 },
+      })) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+      const data = parseToolTextJson(res) as {
+        error?: string;
+        raw?: string;
+        finished?: boolean;
+      };
+      const errText = data.error ?? (res.isError ? data.raw : undefined);
+      throwIfAuthOrCreditError(errText);
+      if (data.finished !== false) {
+        await sleepMs(2_000);
+        return;
+      }
+    }
+  }
+
   public async generateShot(params: {
     project: string;
     shot: Shot;
@@ -213,15 +261,9 @@ export class FlowMcpClientMediaProvider implements MediaProvider {
       scene.variants = shot.variants;
     }
 
-    const res = (await client.callTool({
-      name: 'flow_generate',
-      arguments: {
-        project: params.project,
-        scenes: [scene],
-      },
-    })) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
-
-    const data = parseToolTextJson(res) as {
+    const maxAttempts = 4;
+    let res!: { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+    let data!: {
       error?: string;
       raw?: string;
       jobIds?: string[];
@@ -238,10 +280,27 @@ export class FlowMcpClientMediaProvider implements MediaProvider {
       }>;
     };
 
-    const errText = data.error ?? data.jobs?.[0]?.error ?? (res.isError ? data.raw : undefined);
-    throwIfAuthOrCreditError(errText);
-    if (res.isError || data.error) {
-      throw new Error(errText || 'flow_generate failed');
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      res = (await client.callTool({
+        name: 'flow_generate',
+        arguments: {
+          project: params.project,
+          scenes: [scene],
+        },
+      })) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+
+      data = parseToolTextJson(res) as typeof data;
+      const errText = data.error ?? data.jobs?.[0]?.error ?? (res.isError ? data.raw : undefined);
+      throwIfAuthOrCreditError(errText);
+
+      if ((res.isError || data.error) && isFlowTabBusyError(errText) && attempt < maxAttempts) {
+        await this.waitForFlowTabIdle();
+        continue;
+      }
+      if (res.isError || data.error) {
+        throw new Error(errText || 'flow_generate failed');
+      }
+      break;
     }
 
     const firstJob = data.jobs?.[0];
@@ -383,6 +442,162 @@ export class FlowMcpClientMediaProvider implements MediaProvider {
 
     const candidate = data.filePath ?? data.files?.[0] ?? '';
     return resolveDownloadedPath(candidate, outDir, data.dir);
+  }
+
+  public async listCharacters(): Promise<FlowCharacterInfo[]> {
+    const client = await this.ensureConnected();
+    const res = (await client.callTool({
+      name: 'flow_characters',
+      arguments: {},
+    })) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+
+    const data = parseToolTextJson(res) as {
+      error?: string;
+      raw?: string;
+      characters?: unknown[];
+      items?: unknown[];
+      assets?: unknown[];
+    };
+
+    const errText = data.error ?? (res.isError ? data.raw : undefined);
+    throwIfAuthOrCreditError(errText);
+    if (res.isError || data.error) {
+      throw new Error(errText || 'flow_characters failed');
+    }
+
+    const list = Array.isArray(data)
+      ? (data as unknown[])
+      : Array.isArray(data.characters)
+        ? data.characters
+        : Array.isArray(data.items)
+          ? data.items
+          : Array.isArray(data.assets)
+            ? data.assets
+            : [];
+
+    const out: FlowCharacterInfo[] = [];
+    for (const entry of list) {
+      if (typeof entry === 'string' && entry.trim()) {
+        out.push({ name: entry.trim() });
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const name = String(obj.name ?? obj.title ?? obj.id ?? '').trim();
+        if (!name) continue;
+        const imagePath =
+          typeof obj.imagePath === 'string'
+            ? obj.imagePath
+            : typeof obj.filePath === 'string'
+              ? obj.filePath
+              : typeof obj.file === 'string'
+                ? obj.file
+                : undefined;
+        out.push({ name, imagePath });
+      }
+    }
+    return out;
+  }
+
+  public async ensureCharacter(
+    params: EnsureFlowCharacterParams
+  ): Promise<EnsureFlowCharacterResult> {
+    const cleanName = params.name.trim().slice(0, 60);
+    if (!cleanName) {
+      throw new Error('Character name is required');
+    }
+
+    // 1. Check if already created in Google Flow Characters section
+    try {
+      const existingList = await this.listCharacters();
+      const found = existingList.find(
+        (c) => c.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (found) {
+        return {
+          name: found.name,
+          assetRef: `asset:${found.name}`,
+          created: false,
+          localFilePath: found.imagePath,
+        };
+      }
+    } catch {
+      // If listing fails transiently, fall through to create
+    }
+
+    // 2. Create character ONCE in Google Flow's Characters section
+    const client = await this.ensureConnected();
+    const args: Record<string, unknown> = { name: cleanName };
+    if (params.image) {
+      args.image = params.image;
+      if (params.look?.trim()) {
+        args.look = params.look.trim().slice(0, 1200);
+      }
+    } else {
+      args.describe = (params.describe?.trim() || cleanName).slice(0, 1200);
+      args.aspect_ratio = params.aspectRatio ?? '3:4';
+    }
+
+    const maxAttempts = 4;
+    let res!: { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+    let data!: {
+      error?: string;
+      raw?: string;
+      status?: string;
+      name?: string;
+      filePath?: string;
+      imagePath?: string;
+      portrait?: string;
+      files?: string[];
+      jobId?: string;
+      task_id?: string;
+      jobs?: Array<{ id?: string; status?: string; files?: string[]; error?: string }>;
+    };
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      res = (await client.callTool({
+        name: 'flow_character',
+        arguments: args,
+      })) as { content?: Array<{ type?: string; text?: string }>; isError?: boolean };
+
+      data = parseToolTextJson(res) as typeof data;
+      const errText = data.error ?? data.jobs?.[0]?.error ?? (res.isError ? data.raw : undefined);
+      throwIfAuthOrCreditError(errText);
+
+      if ((res.isError || data.error) && isFlowTabBusyError(errText) && attempt < maxAttempts) {
+        await this.waitForFlowTabIdle();
+        continue;
+      }
+      if (res.isError || data.error) {
+        throw new Error(errText || 'flow_character failed');
+      }
+      break;
+    }
+
+    const savedName = (data.name?.trim() || cleanName).slice(0, 60);
+    let localFilePath =
+      data.filePath ?? data.imagePath ?? data.portrait ?? data.files?.[0] ?? data.jobs?.[0]?.files?.[0];
+
+    const queuedJobId =
+      data.jobs?.[0]?.status && data.jobs[0].status !== 'done'
+        ? data.jobs[0].id
+        : data.status === 'still_working' && data.task_id
+          ? data.task_id
+          : !localFilePath && (data.jobId || data.task_id)
+            ? (data.jobId ?? data.task_id)
+            : undefined;
+
+    if (queuedJobId) {
+      const waited = await this.waitJob(queuedJobId);
+      localFilePath = waited.localFilePath ?? localFilePath;
+    } else if (data.status === 'still_working') {
+      await this.waitForFlowTabIdle();
+    }
+
+    return {
+      name: savedName,
+      assetRef: `asset:${savedName}`,
+      created: true,
+      localFilePath,
+    };
   }
 
   public async close(): Promise<void> {

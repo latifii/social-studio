@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Plus } from 'lucide-react';
+import { CharactersPanel } from '../components/CharactersPanel';
 import type {
   CaptionWord,
   CoverProps,
@@ -8,6 +9,7 @@ import type {
   Script,
 } from '@studio/schema';
 import {
+  AiProviderStatus,
   BrandListItem,
   EpisodeDetailResponse,
   FlowStatus,
@@ -114,8 +116,9 @@ function detectInitialStep(d: EpisodeDetailResponse): WizardStepId {
 export const EpisodeWorkspacePage: React.FC<{
   lastEvent: StudioSseEvent | null;
   flowStatus?: FlowStatus | null;
+  aiStatus?: AiProviderStatus | null;
   onOpenCoverStudio: (episodeId: string) => void;
-}> = ({ lastEvent, flowStatus = null, onOpenCoverStudio }) => {
+}> = ({ lastEvent, flowStatus = null, aiStatus = null, onOpenCoverStudio }) => {
   const [brands, setBrands] = useState<BrandListItem[]>([]);
   const [brandSlug, setBrandSlug] = useState('');
   const [episodes, setEpisodes] = useState<
@@ -523,6 +526,7 @@ export const EpisodeWorkspacePage: React.FC<{
               episodeId={detail.episode.id}
               brief={briefDraft}
               mediaNonce={mediaNonce}
+              aiMode={aiStatus?.mode ?? 'api'}
               busy={generatingScript}
               onChangeBrief={setBriefDraft}
               onSaveAndGenerate={() => void handleGenerateFromBrief()}
@@ -539,6 +543,7 @@ export const EpisodeWorkspacePage: React.FC<{
               coverProps={coverDraft}
               formatId={detail.episode.formatId}
               scriptApproved={detail.episode.scriptApproved}
+              aiMode={aiStatus?.mode ?? 'api'}
               revising={revisingScript}
               onChangeScript={setScriptDraft}
               onChangeHashtagsText={setHashtagsText}
@@ -564,6 +569,7 @@ export const EpisodeWorkspacePage: React.FC<{
               audioArtifact={audioArtifact}
               audioApproved={detail.episode.audioApproved}
               scriptApproved={detail.episode.scriptApproved}
+              aiMode={aiStatus?.mode ?? 'api'}
               normalizedPreview={normalizedPreview}
               busyTts={busyTts}
               busyApprove={busyApprove2}
@@ -702,6 +708,13 @@ export const EpisodeWorkspacePage: React.FC<{
               onInfo={(text) => setMsg({ type: 'ok', text })}
             />
           )}
+          <div className="mt-6">
+            <CharactersPanel
+              brandSlug={detail.brand.slug}
+              episodeId={detail.episode.id}
+              refreshTrigger={detail.episode.script?.title ?? detail.episode.id}
+            />
+          </div>
         </>
       )}
     </div>

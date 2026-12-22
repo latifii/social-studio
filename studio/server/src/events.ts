@@ -4,7 +4,8 @@ export type StudioEvent =
   | { type: 'job:updated'; job: unknown }
   | { type: 'episode:updated'; episodeId: string; step?: string }
   | { type: 'brand:updated'; brandSlug: string }
-  | { type: 'flow:updated'; status: unknown };
+  | { type: 'flow:updated'; status: unknown }
+  | { type: 'ai:updated'; status: unknown };
 
 export class StudioEventBus {
   private readonly emitter = new EventEmitter();

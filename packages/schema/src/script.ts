@@ -10,6 +10,24 @@ export const ScriptSegmentSchema = z.object({
 
 export const SceneKindSchema = z.enum(['clip', 'still', 'kinetic-text', 'title-card']);
 export const StillMotionSchema = z.enum(['kenburns-in', 'kenburns-out', 'pan', 'none']);
+export const MotionGraphicVariantSchema = z.enum([
+  'editorial-card',
+  'stat-counter',
+  'comparison-split',
+  'callout-badge',
+  'kinetic-slam',
+  'vox-paper',
+]);
+
+export const SceneMotionGraphicSchema = z.object({
+  variant: MotionGraphicVariantSchema.default('kinetic-slam'),
+  subtitle: z.string().optional(),
+  accentBadge: z.string().optional(),
+  metricValue: z.string().optional(),
+  metricLabel: z.string().optional(),
+  compareLeft: z.string().optional(),
+  compareRight: z.string().optional(),
+});
 
 export const ScriptSceneSchema = z
   .object({
@@ -18,7 +36,9 @@ export const ScriptSceneSchema = z
     kind: SceneKindSchema,
     shotKey: z.string().min(1).regex(/^[a-zA-Z0-9_-]+$/).optional(),
     onScreenText: z.string().min(1).optional(),
+    overlayBadge: z.string().min(1).optional(),
     motion: StillMotionSchema.optional(),
+    motionGraphic: SceneMotionGraphicSchema.optional(),
     decoupage: SceneDecoupageSchema.optional(),
   })
   .superRefine((scene, ctx) => {
@@ -53,6 +73,8 @@ export type ScriptSegment = z.infer<typeof ScriptSegmentSchema>;
 export type ScriptScene = z.infer<typeof ScriptSceneSchema>;
 export type SceneKind = z.infer<typeof SceneKindSchema>;
 export type StillMotion = z.infer<typeof StillMotionSchema>;
+export type MotionGraphicVariant = z.infer<typeof MotionGraphicVariantSchema>;
+export type SceneMotionGraphic = z.infer<typeof SceneMotionGraphicSchema>;
 
 export interface ScriptValidationResult {
   valid: boolean;

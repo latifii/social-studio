@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import { Router } from 'express';
 import multer from 'multer';
+import { characters } from '../db/schema.js';
 import {
   CaptionWordSchema,
   DynamicCoverInputProps,
@@ -144,11 +147,19 @@ export function createEpisodesRouter(
       }
 
       let previewCoverProps: DynamicCoverInputProps | null = null;
-      if (coverProps && coverProps.rawImageKey) {
+      const coverAssetFallback = artifacts.find((a) => a.step === 'assets' && a.shotKey === 'cover');
+      const effectiveCoverImageKey =
+        (coverProps?.rawImageKey && ctx.storage.exists(coverProps.rawImageKey)
+          ? coverProps.rawImageKey
+          : null) ??
+        (coverAssetFallback && ctx.storage.exists(coverAssetFallback.storageKey)
+          ? coverAssetFallback.storageKey
+          : null);
+      if (coverProps && effectiveCoverImageKey) {
         previewCoverProps = {
           cover: {
             ...coverProps,
-            rawImageKey: toMediaUrl(coverProps.rawImageKey),
+            rawImageKey: toMediaUrl(effectiveCoverImageKey),
           },
           brandCover: brand.profile.cover,
           showGuides: false,
@@ -177,6 +188,7 @@ export function createEpisodesRouter(
             },
             narrationDurationMs: durationMs,
             format: episode.formatId === 'ListicleReel' ? 'ListicleReel' : 'ExplainerReel',
+            allowMissingAssets: true,
           });
         } catch {
           previewVideoProps = null;
@@ -327,6 +339,7 @@ export function createEpisodesRouter(
         mimeType,
         dataBase64: buf.toString('base64'),
         label: path.basename(key),
+        filePath: ctx.storage.resolveKey(key),
       });
     }
     return out;
@@ -366,21 +379,58 @@ export function createEpisodesRouter(
           hook: ctx.episodesRepo.parseScript(e)?.hook ?? null,
         }));
 
+      const existingBrandCharacters = runtime.conn.db
+        .select()
+        .from(characters)
+        .where(
+          and(
+            eq(characters.brandId, brand.id),
+            or(isNull(characters.episodeId), eq(characters.episodeId, id))
+          )
+        )
+        .all()
+        .map((c) => ({
+          name: c.name,
+          flowAssetTitle: c.flowAssetTitle,
+          description: c.description,
+        }));
+
       const sourceImages = await loadBriefSourceImages(brief.sourceImageKeys);
+      const generator = runtime.aiProviderManager.getScriptGenerator();
       const genRes =
         brief.mode === 'manual-script'
-          ? await runtime.scriptGenerator.decoupageFromManualNarration({
+          ? await generator.decoupageFromManualNarration({
+              episodeId: id,
               brand: brand.profile,
               brief,
               previousEpisodes: prevEpisodes,
+              existingCharacters: existingBrandCharacters,
               sourceImages,
             })
-          : await runtime.scriptGenerator.generateFromBrief({
+          : await generator.generateFromBrief({
+              episodeId: id,
               brand: brand.profile,
               brief,
               previousEpisodes: prevEpisodes,
+              existingCharacters: existingBrandCharacters,
               sourceImages,
             });
+
+      if (genRes.provider === 'agy-cli') {
+        if (genRes.usage?.totalTokens) {
+          ctx.costLedgerRepo.record({
+            brandId: brand.id,
+            episodeId: id,
+            provider: 'agy-cli',
+            unitType: 'agy_tokens',
+            units: genRes.usage.totalTokens,
+          });
+        }
+        eventBus.emit({
+          type: 'ai:updated',
+          status: await runtime.aiProviderManager.getStatus({ checkLive: false }),
+        });
+      }
 
       const saved = await ctx.episodesRepo.saveScript(id, genRes.script);
       const existingCover = ctx.episodesRepo.parseCoverProps(saved.episode);
@@ -392,16 +442,59 @@ export function createEpisodesRouter(
         episodeLabel: genRes.coverSuggestion.episodeLabel,
         rawImageKey: existingCover?.rawImageKey ?? '',
         rawImagePrompt: genRes.coverSuggestion.rawImagePrompt,
+        characters: genRes.coverSuggestion.characters,
       });
+
+      // Auto-persist AI-suggested characters for this episode (skipping duplicates by flowAssetTitle)
+      const createdCharacters = [];
+      if (genRes.characterSuggestions && genRes.characterSuggestions.length > 0) {
+        const existingChars = runtime.conn.db
+          .select()
+          .from(characters)
+          .where(
+            and(
+              eq(characters.brandId, brand.id),
+              or(isNull(characters.episodeId), eq(characters.episodeId, id))
+            )
+          )
+          .all();
+        const existingTitles = new Set(existingChars.map((c) => c.flowAssetTitle.toLowerCase()));
+
+        for (const suggestion of genRes.characterSuggestions) {
+          const cleanTitle = suggestion.flowAssetTitle.trim();
+          if (!cleanTitle || existingTitles.has(cleanTitle.toLowerCase())) continue;
+          existingTitles.add(cleanTitle.toLowerCase());
+          const now = new Date();
+          const scope = suggestion.scope === 'brand' ? 'brand' : 'episode';
+          const row = {
+            id: randomUUID(),
+            brandId: brand.id,
+            episodeId: scope === 'episode' ? id : null,
+            scope,
+            source: 'ai',
+            name: suggestion.name.trim(),
+            flowAssetTitle: cleanTitle,
+            description: suggestion.description.trim(),
+            defaultOutfit: suggestion.defaultOutfit.trim(),
+            referenceImageKey: null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          runtime.conn.db.insert(characters).values(row).run();
+          createdCharacters.push(row);
+        }
+      }
 
       eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'script' });
       res.json({
         script: genRes.script,
         coverSuggestion: genRes.coverSuggestion,
+        characterSuggestions: createdCharacters,
         coverProps,
         warnings: saved.warnings,
         estimatedDurationSec: saved.estimatedDurationSec,
         repaired: genRes.repaired,
+        provider: genRes.provider ?? 'gemini-api',
       });
     })
   );
@@ -439,7 +532,25 @@ export function createEpisodesRouter(
       };
       const visualMix = ctx.episodesRepo.parseVisualMix(episode) ?? brief?.visualMix ?? fallbackMix;
 
-      const revRes = await runtime.scriptGenerator.reviseScript({
+      const existingBrandCharacters = runtime.conn.db
+        .select()
+        .from(characters)
+        .where(
+          and(
+            eq(characters.brandId, brand.id),
+            or(isNull(characters.episodeId), eq(characters.episodeId, id))
+          )
+        )
+        .all()
+        .map((c) => ({
+          name: c.name,
+          flowAssetTitle: c.flowAssetTitle,
+          description: c.description,
+        }));
+
+      const generator = runtime.aiProviderManager.getScriptGenerator();
+      const revRes = await generator.reviseScript({
+        episodeId: id,
         brand: brand.profile,
         currentScript,
         currentCoverSuggestion: existingCover
@@ -450,11 +561,29 @@ export function createEpisodesRouter(
               badgeText: existingCover.badgeText,
               episodeLabel: existingCover.episodeLabel,
               rawImagePrompt: existingCover.rawImagePrompt ?? brand.profile.media.coverStylePrompt,
+              characters: existingCover.characters,
             }
           : null,
+        existingCharacters: existingBrandCharacters,
         visualMix,
         feedback: body.feedback,
       });
+
+      if (revRes.provider === 'agy-cli') {
+        if (revRes.usage?.totalTokens) {
+          ctx.costLedgerRepo.record({
+            brandId: brand.id,
+            episodeId: id,
+            provider: 'agy-cli',
+            unitType: 'agy_tokens',
+            units: revRes.usage.totalTokens,
+          });
+        }
+        eventBus.emit({
+          type: 'ai:updated',
+          status: await runtime.aiProviderManager.getStatus({ checkLive: false }),
+        });
+      }
 
       const saved = await ctx.episodesRepo.saveScript(id, revRes.script);
       const coverProps = ctx.episodesRepo.saveCoverProps(id, {
@@ -465,6 +594,7 @@ export function createEpisodesRouter(
         episodeLabel: revRes.coverSuggestion.episodeLabel,
         rawImageKey: existingCover?.rawImageKey ?? '',
         rawImagePrompt: revRes.coverSuggestion.rawImagePrompt,
+        characters: revRes.coverSuggestion.characters ?? existingCover?.characters,
       });
 
       eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'script' });
@@ -475,6 +605,7 @@ export function createEpisodesRouter(
         warnings: saved.warnings,
         estimatedDurationSec: saved.estimatedDurationSec,
         repaired: revRes.repaired,
+        provider: revRes.provider ?? 'gemini-api',
       });
     })
   );

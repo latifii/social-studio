@@ -14,6 +14,11 @@ import { resolveAssetUrl } from '../shared/assets';
 import { CaptionsEngine } from '../shared/CaptionsEngine';
 import { getFontFamily, loadLocalFonts } from '../shared/fonts';
 import { KenBurns } from '../shared/KenBurns';
+import {
+  RichMotionScene,
+  SceneCalloutOverlay,
+  SceneTransitionWrapper,
+} from '../shared/MotionScenes';
 import { ProgressBar } from '../shared/ProgressBar';
 import { SafeZoneGuides } from '../shared/SafeZoneGuides';
 
@@ -151,6 +156,7 @@ const ListicleSceneBody: React.FC<{
   const bg = props.brand.colors.background ?? '#111319';
   const ink = props.brand.colors.ink ?? '#FFFFFF';
   const accent = props.brand.colors.accentPrimary ?? '#FFB800';
+  const accentSecondary = props.brand.colors.accentSecondary ?? '#FF5A36';
 
   if (scene.kind === 'clip' && scene.assetKey) {
     return (
@@ -160,47 +166,55 @@ const ListicleSceneBody: React.FC<{
           muted
           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
         />
+        {scene.overlayBadge && (
+          <SceneCalloutOverlay
+            text={scene.overlayBadge}
+            accent={accent}
+            ink={ink}
+            bodyFont={props.brand.bodyFont}
+            durationFrames={durationFrames}
+          />
+        )}
       </AbsoluteFill>
     );
   }
 
   if (scene.kind === 'still' && scene.assetKey) {
     return (
-      <KenBurns
-        src={scene.assetKey}
-        motion={scene.motion ?? 'kenburns-in'}
-        durationFrames={durationFrames}
-      />
+      <AbsoluteFill>
+        <KenBurns
+          src={scene.assetKey}
+          motion={scene.motion ?? 'kenburns-in'}
+          durationFrames={durationFrames}
+        />
+        {scene.overlayBadge && (
+          <SceneCalloutOverlay
+            text={scene.overlayBadge}
+            accent={accent}
+            ink={ink}
+            bodyFont={props.brand.bodyFont}
+            durationFrames={durationFrames}
+          />
+        )}
+      </AbsoluteFill>
     );
   }
 
   return (
-    <AbsoluteFill
-      style={{
-        background: `radial-gradient(circle at 50% 45%, ${accent}28 0%, ${bg} 72%)`,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: '0 80px',
-        direction: 'rtl',
+    <RichMotionScene
+      scene={scene}
+      durationFrames={durationFrames}
+      theme={{
+        bg,
+        ink,
+        accent,
+        accentSecondary,
+        handle: props.brand.handle,
+        displayFont: props.brand.displayFont,
+        bodyFont: props.brand.bodyFont,
+        motionPreset: props.brand.motionPreset,
       }}
-    >
-      <div
-        style={{
-          fontFamily: getFontFamily(props.brand.displayFont),
-          fontSize: 78,
-          fontWeight: 900,
-          color: ink,
-          textAlign: 'center',
-          lineHeight: 1.25,
-          padding: '38px 46px',
-          borderRadius: 28,
-          border: `2px solid ${accent}`,
-          backgroundColor: 'rgba(0,0,0,0.35)',
-        }}
-      >
-        {scene.text ?? ''}
-      </div>
-    </AbsoluteFill>
+    />
   );
 };
 
@@ -247,7 +261,13 @@ export const ListicleReel: React.FC<VideoProps> = (props) => {
 
         return (
           <Sequence key={scene.id} from={from} durationInFrames={durationInFrames}>
-            <ListicleSceneBody scene={scene} durationFrames={durationInFrames} props={props} />
+            <SceneTransitionWrapper
+              sceneIndex={idx}
+              durationFrames={durationInFrames}
+              transitionStyle={props.brand.transitions}
+            >
+              <ListicleSceneBody scene={scene} durationFrames={durationInFrames} props={props} />
+            </SceneTransitionWrapper>
             <AbsoluteFill
               style={{
                 background:

@@ -1,4 +1,7 @@
 import type {
+  AiProviderConfig,
+  AiProviderConfigPatch,
+  AiProviderMode,
   BrandProfile,
   CaptionWord,
   CoverProps,
@@ -247,6 +250,26 @@ export interface FlowStatus {
   needsReviewCount: number;
 }
 
+export interface AgySessionStats {
+  strategy: 'fresh' | 'per-episode';
+  activeEpisodeSessions: number;
+  totalRuns: number;
+  cleanedConversations: number;
+  lastRunTokens: number | null;
+  lastRunDurationSec: number | null;
+}
+
+export interface AiProviderStatus {
+  mode: AiProviderMode;
+  config: AiProviderConfig;
+  ttsProvider: 'gemini-api';
+  agyInstalled: boolean;
+  agyResolvedPath: string | null;
+  agyAuthenticated: boolean | null;
+  agyStatusMessage: string;
+  sessions: AgySessionStats;
+}
+
 export const studioApi = {
   getPresets: () =>
     apiRequest<{ presets: Array<{ name: string; data: Record<string, unknown> }> }>('GET', '/api/presets'),
@@ -484,10 +507,29 @@ export const studioApi = {
       '/api/settings/flow-mcp',
       payload
     ),
+
+  getAiStatus: () => apiRequest<AiProviderStatus>('GET', '/api/ai/status'),
+
+  updateAiProvider: (patch: AiProviderConfigPatch) =>
+    apiRequest<{ config: AiProviderConfig; status: AiProviderStatus }>(
+      'PUT',
+      '/api/settings/ai-provider',
+      patch
+    ),
+
+  checkAiConnection: () =>
+    apiRequest<{ status: AiProviderStatus }>('POST', '/api/ai/check-connection'),
+
+  resetAiSessions: (episodeId?: string) =>
+    apiRequest<{ cleanedCount: number; status: AiProviderStatus }>(
+      'POST',
+      '/api/ai/sessions/reset',
+      episodeId ? { episodeId } : {}
+    ),
 };
 
 export interface StudioSseEvent {
-  type: 'connected' | 'job:updated' | 'episode:updated' | 'brand:updated' | 'flow:updated';
+  type: 'connected' | 'job:updated' | 'episode:updated' | 'brand:updated' | 'flow:updated' | 'ai:updated';
   [key: string]: unknown;
 }
 
@@ -551,4 +593,84 @@ export function subscribeStudioEvents(
     stopped = true;
     controller.abort();
   };
+}
+
+export interface CharacterItem {
+  id: string;
+  brandId: string;
+  episodeId: string | null;
+  scope: 'brand' | 'episode';
+  source: 'manual' | 'ai';
+  name: string;
+  flowAssetTitle: string;
+  description: string;
+  defaultOutfit: string;
+  referenceImageKey: string | null;
+}
+
+export function listCharacters(brandSlug: string, episodeId?: string) {
+  const query = episodeId ? `?episodeId=${encodeURIComponent(episodeId)}` : '';
+  return apiRequest<{ characters: CharacterItem[] }>(
+    'GET',
+    `/api/brands/${encodeURIComponent(brandSlug)}/characters${query}`
+  );
+}
+
+export function createCharacter(
+  brandSlug: string,
+  input: {
+    scope: 'brand' | 'episode';
+    source?: 'manual' | 'ai';
+    episodeId?: string | null;
+    name: string;
+    flowAssetTitle: string;
+    description?: string;
+    defaultOutfit?: string;
+  }
+) {
+  return apiRequest<{ character: CharacterItem }>(
+    'POST',
+    `/api/brands/${encodeURIComponent(brandSlug)}/characters`,
+    input
+  );
+}
+
+export function suggestCharacters(
+  brandSlug: string,
+  input: {
+    episodeId?: string;
+    scope?: 'brand' | 'episode';
+    hint?: string;
+    count?: number;
+  }
+) {
+  return apiRequest<{ characters: CharacterItem[] }>(
+    'POST',
+    `/api/brands/${encodeURIComponent(brandSlug)}/characters/suggest`,
+    input
+  );
+}
+
+export function uploadCharacterImage(id: string, file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return apiRequest<{ character: CharacterItem; storageKey: string }>(
+    'POST',
+    `/api/characters/${encodeURIComponent(id)}/image`,
+    form
+  );
+}
+
+export function generateCharacterImage(id: string) {
+  return apiRequest<{ character: CharacterItem; storageKey: string }>(
+    'POST',
+    `/api/characters/${encodeURIComponent(id)}/generate-image`
+  );
+}
+
+export function deleteCharacter(id: string) {
+  return apiRequest<{ ok: boolean; id: string }>(
+    'DELETE',
+    `/api/characters/${encodeURIComponent(id)}`
+  );
 }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FileText, Image as ImageIcon, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
-import type { EpisodeBrief, VisualMix, VisualMixPreset } from '@studio/schema';
+import type { AiProviderMode, EpisodeBrief, VisualMix, VisualMixPreset } from '@studio/schema';
 import { buildMediaUrl, studioApi } from '../../api/client';
 
 const VISUAL_MIX_PRESETS: Array<{
@@ -23,6 +23,7 @@ export const WizardStep1Brief: React.FC<{
   episodeId: string;
   brief: EpisodeBrief;
   mediaNonce: string | null;
+  aiMode?: AiProviderMode;
   busy: boolean;
   onChangeBrief: (next: EpisodeBrief) => void;
   onSaveAndGenerate: () => void;
@@ -32,6 +33,7 @@ export const WizardStep1Brief: React.FC<{
   episodeId,
   brief,
   mediaNonce,
+  aiMode = 'api',
   busy,
   onChangeBrief,
   onSaveAndGenerate,
@@ -413,17 +415,31 @@ export const WizardStep1Brief: React.FC<{
       </div>
 
       {/* Primary Generate CTA */}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-slate-400">
+          موتور فعال:{' '}
+          <strong className={aiMode === 'agy' ? 'text-emerald-300' : 'text-indigo-300'}>
+            {aiMode === 'agy' ? 'ایجنت AGY (Antigravity CLI)' : 'Gemini API'}
+          </strong>
+        </span>
         <button
           type="button"
           onClick={onSaveAndGenerate}
           disabled={busy || !brief.topic.trim()}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-900/30 hover:bg-indigo-500 disabled:opacity-50"
+          className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-50 ${
+            aiMode === 'agy'
+              ? 'bg-emerald-600 shadow-emerald-900/30 hover:bg-emerald-500'
+              : 'bg-indigo-600 shadow-indigo-900/30 hover:bg-indigo-500'
+          }`}
         >
           <Wand2 className="h-4 w-4" />
           {busy
-            ? 'در حال تولید سناریو و دکوپاژ با Gemini...'
-            : 'تولید پیشنهاد سناریو، دکوپاژ و کاور'}
+            ? aiMode === 'agy'
+              ? 'در حال تولید با ایجنت AGY...'
+              : 'در حال تولید سناریو و دکوپاژ با Gemini...'
+            : aiMode === 'agy'
+              ? 'تولید سناریو و دکوپاژ با ایجنت AGY'
+              : 'تولید سناریو و دکوپاژ با Gemini API'}
         </button>
       </div>
     </div>

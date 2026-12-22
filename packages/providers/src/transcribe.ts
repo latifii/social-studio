@@ -1,10 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CaptionWord, ScriptSegment } from '@studio/schema';
+import type { AgySessionManager } from './agy-cli.js';
+import { extractJsonObject } from './script-gen.js';
 import { probeAudioDurationMs, resolveGeminiApiKey } from './tts.js';
 
 export const ALIGNMENT_VERSION = '1.0.0';
 export const DEFAULT_TRANSCRIBE_MODEL = 'gemini-3.8-flash';
+
+export const TRANSCRIBE_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['durationSeconds', 'segments'],
+  properties: {
+    durationSeconds: { type: 'number' },
+    segments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'start', 'end', 'text'],
+        properties: {
+          id: { type: ['integer', 'string'] },
+          start: { type: 'number' },
+          end: { type: 'number' },
+          text: { type: 'string' },
+        },
+      },
+    },
+  },
+};
 
 export interface TranscriptSegment {
   id: number | string;
@@ -90,14 +113,75 @@ ${params.scriptText}`;
       segments?: Array<{ id?: number | string; start: number; end: number; text: string }>;
     };
 
-    const segments: TranscriptSegment[] = (parsed.segments ?? []).map((s, idx) => ({
-      id: s.id ?? idx + 1,
-      startSec: Math.max(0, Number(s.start) || 0),
-      endSec: Math.min(durationSeconds, Math.max(Number(s.start) || 0, Number(s.end) || 0)),
-      text: String(s.text ?? ''),
-    }));
-
+    const segments = normalizeTranscriptSegments(parsed.segments, durationSeconds);
     return { durationMs, model, segments };
+  }
+}
+
+function normalizeTranscriptSegments(
+  rawSegments: Array<{ id?: number | string; start: number; end: number; text: string }> | undefined,
+  durationSeconds: number
+): TranscriptSegment[] {
+  return (rawSegments ?? []).map((s, idx) => ({
+    id: s.id ?? idx + 1,
+    startSec: Math.max(0, Number(s.start) || 0),
+    endSec: Math.min(durationSeconds, Math.max(Number(s.start) || 0, Number(s.end) || 0)),
+    text: String(s.text ?? ''),
+  }));
+}
+
+export class AgyTranscribeProvider implements TranscribeProvider {
+  public readonly id = 'agy-transcribe';
+
+  constructor(private readonly sessionManager: AgySessionManager) {}
+
+  public async transcribe(params: {
+    audioPath: string;
+    scriptText: string;
+    segmentCount?: number;
+    model?: string;
+  }): Promise<TranscribeResult> {
+    const absAudioPath = path.resolve(params.audioPath);
+    const durationMs = await probeAudioDurationMs(absAudioPath);
+    const durationSeconds = durationMs / 1000;
+    const targetSegCount = params.segmentCount ?? 10;
+
+    const prompt = [
+      'Do NOT run shell commands or modify any files. Only read the audio file below using read_file and return ONLY valid JSON matching the required schema.',
+      `Audio file path: ${absAudioPath}`,
+      `Total audio duration: ${durationSeconds.toFixed(2)} seconds.`,
+      `Listen carefully to this Persian narration audio and break it into ${targetSegCount} tight segments aligned to the reference script sentences/beats covering the ENTIRE audio from 0.00 to ${durationSeconds.toFixed(2)} with exact spoken timestamps matching when each phrase is heard.`,
+      'Return ONLY valid JSON with this structure:',
+      '{',
+      `  "durationSeconds": ${durationSeconds.toFixed(2)},`,
+      '  "segments": [',
+      '    { "id": 1, "start": 0.0, "end": 3.2, "text": "..." }',
+      '  ]',
+      '}',
+      'Reference Persian script:',
+      params.scriptText,
+    ].join('\n');
+
+    const res = await this.sessionManager.runIsolated({
+      prompt,
+      jsonSchema: TRANSCRIBE_JSON_SCHEMA,
+      addDirs: [path.dirname(absAudioPath)],
+    });
+
+    const parsed = (
+      res.structuredOutput && typeof res.structuredOutput === 'object'
+        ? res.structuredOutput
+        : JSON.parse(extractJsonObject(res.text) || '{}')
+    ) as {
+      segments?: Array<{ id?: number | string; start: number; end: number; text: string }>;
+    };
+
+    const segments = normalizeTranscriptSegments(parsed.segments, durationSeconds);
+    return {
+      durationMs,
+      model: params.model || this.id,
+      segments,
+    };
   }
 }
 
