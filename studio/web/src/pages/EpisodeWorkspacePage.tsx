@@ -376,15 +376,15 @@ export const EpisodeWorkspacePage: React.FC<{
     }
   }
 
-  async function handleApproveGate2() {
+  async function handleApproveGate2(review = false) {
     if (!selectedEpId) return;
     setBusyApprove2(true);
     setMsg(null);
     try {
-      await studioApi.approveAudio(selectedEpId, true);
+      await studioApi.approveAudio(selectedEpId, true, review);
       await refreshDetail(selectedEpId, false);
       setActiveStep(4);
-      setMsg({ type: 'ok', text: 'دروازه ۲ تأیید شد و خط تولید خودکار شروع شد!' });
+      setMsg({ type: 'ok', text: review ? 'بعد از ساخت رسانه‌ها، استوری‌بورد آمادهٔ بازبینی می‌شود.' : 'ساخت خودکار شروع شد.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -590,7 +590,7 @@ export const EpisodeWorkspacePage: React.FC<{
               onGenerateTts={() => void handleGenerateTts()}
               onUploadHumanAudio={(file) => void handleUploadHumanAudio(file)}
               onSaveMinorNarration={() => void handleSaveDraft(true)}
-              onApproveGate2={() => void handleApproveGate2()}
+              onApproveGate2={(review) => void handleApproveGate2(review)}
             />
           )}
 

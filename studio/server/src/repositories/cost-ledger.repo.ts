@@ -6,6 +6,11 @@ import { brands, costLedger, episodes } from '../db/schema.js';
 export class CostLedgerRepository {
   constructor(private readonly db: StudioDb) {}
 
+  public flowCosts(episodeId: string) {
+    return this.db.select({ jobId: costLedger.jobId, units: costLedger.units }).from(costLedger)
+      .where(and(eq(costLedger.episodeId, episodeId), eq(costLedger.unitType, 'flow_credits'))).all();
+  }
+
   public record(params: {
     brandId: string;
     episodeId: string;

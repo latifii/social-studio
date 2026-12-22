@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { shotControl } from './services/storyboard.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { probeAudioDurationMs } from '@studio/providers';
@@ -171,7 +173,8 @@ async function main() {
       let storageKey: string;
       if (step === 'assets') {
         if (!shotKey) throw new Error('--shot <shotKey> is required when --step assets');
-        storageKey = `${epBase}/assets/${shotKey}/${baseName}`;
+        if (shotControl(ctx, episodeId, shotKey).locked) throw new Error('Shot locked');
+        storageKey = `${epBase}/assets/${shotKey}/${randomUUID()}-${baseName}`;
       } else if (step === 'audio') {
         storageKey = `${epBase}/audio/${baseName}`;
       } else if (step === 'timestamps') {

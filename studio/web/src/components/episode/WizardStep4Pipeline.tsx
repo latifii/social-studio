@@ -1,3 +1,4 @@
+import { Storyboard } from './Storyboard';
 import React, { useMemo, useState } from 'react';
 import { Player } from '@remotion/player';
 import {
@@ -12,7 +13,6 @@ import {
   Package,
   Play,
   RefreshCw,
-  RotateCcw,
   Save,
   Send,
   Square,
@@ -39,6 +39,7 @@ const PIPELINE_STAGES: Array<{ id: PipelineStage; label: string }> = [
 ];
 
 function stageIndex(stage: PipelineStage): number {
+  if (stage === 'storyboard') return 2;
   if (stage === 'done') return PIPELINE_STAGES.length;
   const idx = PIPELINE_STAGES.findIndex((s) => s.id === stage);
   return idx;
@@ -155,8 +156,9 @@ export const WizardStep4Pipeline: React.FC<{
     pipelineState.stage === 'paused_for_flow' || Boolean(flowStatus?.mediaQueuePaused);
 
   const assetArtifacts = detail.artifacts.filter((a) => a.step === 'assets');
-  const renderedVideo = detail.artifacts.find((a) => a.step === 'video');
-  const renderedCover = detail.artifacts.find((a) => a.step === 'cover');
+  const stale = (step: string) => detail.steps.some(s => s.step === step && s.status === 'stale');
+  const renderedVideo = !stale('video') && detail.artifacts.find((a) => a.step === 'video');
+  const renderedCover = !stale('cover') && detail.artifacts.find((a) => a.step === 'cover');
   const packageArt = detail.artifacts.find((a) => a.step === 'package');
   const activeJobs = detail.jobs.filter((j) => j.status === 'queued' || j.status === 'running');
   const hasPartialProgress =
@@ -168,16 +170,6 @@ export const WizardStep4Pipeline: React.FC<{
     !pipelineState.active &&
     (pipelineState.stage === 'failed' ||
       (pipelineState.stage === 'idle' && (Boolean(pipelineState.lastError) || hasPartialProgress)));
-
-  const galleryShotKeys = Array.from(
-    new Set([
-      ...assetArtifacts.map((a) => a.shotKey).filter((k): k is string => Boolean(k)),
-      ...detail.episode.script?.scenes
-        .filter((sc) => (sc.kind === 'clip' || sc.kind === 'still') && sc.shotKey)
-        .map((sc) => sc.shotKey!) ?? [],
-      ...(detail.episode.coverProps ? ['cover'] : []),
-    ])
-  );
 
   async function handleAccountSwitchedAndResume() {
     setResumingFlow(true);
@@ -219,6 +211,8 @@ export const WizardStep4Pipeline: React.FC<{
                 <Square className="h-3.5 w-3.5" />
                 توقف خط تولید
               </button>
+            ) : pipelineState.stage === 'storyboard' ? (
+              <span className="text-sm font-bold text-emerald-300">منتظر تأیید استوری‌بورد</span>
             ) : canResumeFromFailure ? (
               <>
                 <button
@@ -372,64 +366,8 @@ export const WizardStep4Pipeline: React.FC<{
         </div>
       )}
 
-      {/* Generated Shots Gallery + Single Shot Regeneration */}
-      <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-bold text-white">گالری شات‌های تولیدشده و بازتولید تکی</h4>
-          <span className="text-xs text-slate-400">
-            با «بازتولید این شات» فقط همان شات ساخته می‌شود و بقیه از کش `input_hash` حفظ می‌شوند.
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {galleryShotKeys.map((shotKey) => {
-            const art = assetArtifacts.find((a) => a.shotKey === shotKey);
-            return (
-              <div
-                key={shotKey}
-                className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-800 bg-slate-950 p-2"
-              >
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                    <strong className="font-mono text-indigo-300">{shotKey}</strong>
-                    <span className="text-slate-500">
-                      {art ? (art.mimeType.startsWith('video/') ? 'ویدیو' : 'تصویر') : 'در انتظار'}
-                    </span>
-                  </div>
-                  {art ? (
-                    art.mimeType.startsWith('image/') ? (
-                      <img
-                        src={art.url}
-                        alt={shotKey}
-                        className="h-36 w-full rounded-lg object-cover"
-                      />
-                    ) : (
-                      <video
-                        src={art.url}
-                        controls
-                        className="h-36 w-full rounded-lg object-cover"
-                      />
-                    )
-                  ) : (
-                    <div className="flex h-36 items-center justify-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
-                      بدون فایل
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  disabled={pipelineState.active}
-                  onClick={() => onRegenerateShot(shotKey)}
-                  className="mt-2 inline-flex w-full items-center justify-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-indigo-600 hover:text-white disabled:opacity-40"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  بازتولید این شات
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <Storyboard key={detail.episode.id} detail={detail} refresh={onRefresh}
+        regenerate={onRegenerateShot} />
 
       {/* Live Remotion Previews (Video + Cover) & Timestamps Editor */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -711,7 +649,7 @@ export const WizardStep4Pipeline: React.FC<{
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            {(pkgResult?.zipUrl || packageArt?.url) && (
+            {!stale('package') && (pkgResult?.zipUrl || packageArt?.url) && (
               <a
                 href={pkgResult?.zipUrl ?? `${packageArt?.url}?download=1`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700/80 px-3 py-1.5 font-semibold text-white hover:bg-emerald-600"

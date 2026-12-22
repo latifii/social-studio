@@ -75,6 +75,7 @@ export const PipelineStageSchema = z.enum([
   'render_video',
   'qa',
   'package',
+  'storyboard',
   'paused_for_flow',
   'done',
   'failed',

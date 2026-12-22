@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt } from 'drizzle-orm';
 import { StorageAdapter } from '@studio/providers';
 import { StudioDb } from '../db/client.js';
 import { artifacts } from '../db/schema.js';
@@ -84,6 +84,12 @@ export class ArtifactsRepository {
           eq(artifacts.isCurrent, true)
         );
     return this.db.select().from(artifacts).where(clause).get() ?? null;
+  }
+
+  public assetHistory(episodeId: string): ArtifactRow[] {
+    return this.db.select().from(artifacts)
+      .where(and(eq(artifacts.episodeId, episodeId), eq(artifacts.step, 'assets')))
+      .orderBy(desc(artifacts.createdAt)).all();
   }
 
   public listCurrentByEpisode(episodeId: string): ArtifactRow[] {

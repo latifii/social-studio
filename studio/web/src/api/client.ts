@@ -14,6 +14,7 @@ import type {
   PipelineState,
   PublishInfo,
   Script,
+  Shot,
   VideoProps,
   VisualMix,
 } from '@studio/schema';
@@ -135,6 +136,11 @@ export interface ArtifactItem {
   durationMs: number | null;
 }
 
+export type ShotVersion = {
+  id: string; url: string; mime: string; current: boolean; createdAt: string; credits: number;
+};
+export type BoardShot = Shot & { locked: boolean; credits: number; versions: ShotVersion[] };
+
 export interface EpisodeDetailResponse {
   episode: {
     id: string;
@@ -152,6 +158,7 @@ export interface EpisodeDetailResponse {
     audioApproved: boolean;
     audioApprovedAt: string | null;
     pipelineState: PipelineState;
+    storyboard: BoardShot[];
     caption: string | null;
     hashtags: string[];
     publishedAt: string | null;
@@ -371,11 +378,11 @@ export const studioApi = {
       config
     ),
 
-  approveAudio: (id: string, autoBuild = true) =>
+  approveAudio: (id: string, autoBuild = true, review = false) =>
     apiRequest<{ pipelineState: PipelineState }>(
       'POST',
       `/api/episodes/${encodeURIComponent(id)}/audio/approve`,
-      { autoBuild }
+      { autoBuild, review }
     ),
 
   startPipeline: (id: string) =>
@@ -396,10 +403,16 @@ export const studioApi = {
       `/api/episodes/${encodeURIComponent(id)}/pipeline/cancel`
     ),
 
+  editShot: (id: string, key: string, change: { prompt: string } | { locked: boolean } | { versionId: string }) =>
+    apiRequest<{ ok: boolean }>('PUT', `/api/episodes/${encodeURIComponent(id)}/shots/${encodeURIComponent(key)}`, change),
+
+  renderBoard: (id: string) =>
+    apiRequest<{ pipelineState: PipelineState }>('POST', `/api/episodes/${encodeURIComponent(id)}/storyboard/render`),
+
   regenerateShot: (id: string, shotKey: string) =>
     apiRequest<{ pipelineState: PipelineState; shotKey: string }>(
       'POST',
-      `/api/episodes/${encodeURIComponent(id)}/shots/${encodeURIComponent(shotKey)}/regenerate`
+      `/api/episodes/${encodeURIComponent(id)}/shots/${encodeURIComponent(shotKey)}/regenerate`, { review: true }
     ),
 
   approveEpisode: (id: string) =>

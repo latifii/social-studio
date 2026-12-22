@@ -768,7 +768,7 @@ export class JobQueue {
         .basename(localFilePath)
         .replace(/[^a-zA-Z0-9._-]/g, '-');
       const finalName = asciiBase.includes('.') ? asciiBase : `${shot.shotKey}${fallbackExt}`;
-      const storageKey = `${epBaseKey}/assets/${shot.shotKey}/${finalName}`;
+      const storageKey = `${epBaseKey}/assets/${shot.shotKey}/${job.id}-${finalName}`;
 
       const durationMs = await inspectMedia(localFilePath, mimeType, shot.type);
       this.assertRunning(job.id);

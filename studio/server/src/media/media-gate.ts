@@ -1,3 +1,4 @@
+import { shotControl } from '../services/storyboard.js';
 import path from 'node:path';
 import {
   Shot,
@@ -159,8 +160,15 @@ export class MediaGate {
     const brand = this.ctx.brandsRepo.getByIdAndVersion(episode.brandId, episode.brandVersionId);
     if (!brand) throw new HttpStatusError(404, `Brand version "${episode.brandVersionId}" not found`);
 
-    const shots = ShotsListSchema.parse(shotsRaw);
-    this.ctx.episodesRepo.saveShots(episode.id, shots);
+    const shots = ShotsListSchema.parse(shotsRaw).map(shot => {
+      const control = shotControl(this.ctx, episodeId, shot.shotKey);
+      return control.prompt ? { ...shot, prompt: control.prompt } : shot;
+    });
+    const previous: Shot[] = JSON.parse(episode.shotsJson || '[]');
+    const keep = previous.filter(s =>
+      (s.shotKey === 'cover' || shotControl(this.ctx, episodeId, s.shotKey).locked) &&
+      !shots.some(next => next.shotKey === s.shotKey));
+    this.ctx.episodesRepo.saveShots(episode.id, [...shots, ...keep]);
 
     // Compute sha256 of brand reference assets once
     const refSha256s: string[] = [];
@@ -197,6 +205,16 @@ export class MediaGate {
     }
 
     for (const shot of shots) {
+      if (options?.forceShotKeys?.length && !forceSet.has(shot.shotKey)) continue;
+      if (shotControl(this.ctx, episodeId, shot.shotKey).locked) {
+        const current = this.ctx.artifactsRepo.getCurrent(episodeId, 'assets', shot.shotKey);
+        if (!current || !this.ctx.storage.exists(current.storageKey) ||
+            !current.mimeType.startsWith(shot.type + '/') || forceSet.has(shot.shotKey)) {
+          throw new HttpStatusError(409, 'ابتدا قفل شات را باز کنید.');
+        }
+        cachedShots.push(shot.shotKey);
+        continue;
+      }
       const stylePrompt =
         shot.type === 'image'
           ? brand.profile.media.coverStylePrompt
@@ -316,9 +334,10 @@ export class MediaGate {
       : {};
     const shotKey = payload.shot?.shotKey ?? `shot-${job.id.slice(0, 6)}`;
     const asciiBase = path.basename(realFile).replace(/[^a-zA-Z0-9._-]/g, '-');
-    const storageKey = `brands/${brand.slug}/episodes/${episode.slug}/assets/${shotKey}/${asciiBase}`;
+    const storageKey = `brands/${brand.slug}/episodes/${episode.slug}/assets/${shotKey}/${job.id}-${asciiBase}`;
 
     const checkJob = () => {
+      if (shotControl(this.ctx, job.episodeId, shotKey).locked) throw new HttpStatusError(409, 'Shot locked');
       const current = this.ctx.jobsRepo.getById(jobId);
       if (!current || !['queued', 'needs_review'].includes(current.status)) {
         throw new HttpStatusError(409, 'Job is no longer awaiting media');

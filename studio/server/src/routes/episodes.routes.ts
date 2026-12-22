@@ -1,3 +1,5 @@
+import { assertEditable, boardData, BoardError, markReview, shotControl } from '../services/storyboard.js';
+import { inspectMedia } from '../media/probe.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -149,6 +151,8 @@ export function createEpisodesRouter(
       let previewCoverProps: DynamicCoverInputProps | null = null;
       const coverAssetFallback = artifacts.find((a) => a.step === 'assets' && a.shotKey === 'cover');
       const effectiveCoverImageKey =
+        (pipelineState.stage === 'storyboard' && coverAssetFallback && ctx.storage.exists(coverAssetFallback.storageKey)
+          ? coverAssetFallback.storageKey : null) ??
         (coverProps?.rawImageKey && ctx.storage.exists(coverProps.rawImageKey)
           ? coverProps.rawImageKey
           : null) ??
@@ -205,6 +209,7 @@ export function createEpisodesRouter(
           audioConfig,
           pipelineState,
           shots,
+          storyboard: boardData(ctx, episode.id, shots, toMediaUrl),
           hashtags,
           manualMetrics,
           captionTxtUrl,
@@ -653,11 +658,11 @@ export function createEpisodesRouter(
       }
 
       const approvedEp = ctx.episodesRepo.approveAudio(id);
-      const body = z.object({ autoBuild: z.boolean().optional() }).parse(req.body ?? {});
+      const body = z.object({ autoBuild: z.boolean().optional(), review: z.boolean().optional() }).parse(req.body ?? {});
       eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'audio' });
 
       if (body.autoBuild !== false) {
-        const pipelineState = runtime.pipeline.start(id);
+        const pipelineState = runtime.pipeline.start(id, body.review);
         res.json({ episode: ctx.episodesRepo.getById(id), pipelineState });
         return;
       }
@@ -673,7 +678,7 @@ export function createEpisodesRouter(
     '/episodes/:id/pipeline/start',
     asyncRoute((req, res) => {
       const id = getParamString(req.params.id);
-      const pipelineState = runtime.pipeline.start(id);
+      const pipelineState = runtime.pipeline.start(id, req.body?.review === true);
       res.status(202).json({ pipelineState });
     })
   );
@@ -696,12 +701,51 @@ export function createEpisodesRouter(
     })
   );
 
+  router.post('/episodes/:id/storyboard/render', asyncRoute((req, res) => {
+    res.status(202).json({ pipelineState: runtime.pipeline.renderStoryboard(getParamString(req.params.id)) });
+  }));
+
+  router.put('/episodes/:id/shots/:shotKey', asyncRoute(async (req, res) => {
+    const id = getParamString(req.params.id);
+    const key = getParamString(req.params.shotKey);
+    const patch = z.union([
+      z.object({ locked: z.boolean() }).strict(),
+      z.object({ prompt: z.string().trim().min(1).max(12000) }).strict(),
+      z.object({ versionId: z.string().uuid() }).strict(),
+    ]).parse(req.body);
+    const { shots, shot } = assertEditable(ctx, id, key, 'locked' in patch && !patch.locked);
+    if (!shot) throw new BoardError('شات پیدا نشد.');
+    const control = shotControl(ctx, id, key);
+    if ('locked' in patch) {
+      const current = ctx.artifactsRepo.getCurrent(id, 'assets', key);
+      if (patch.locked && (!current || !ctx.storage.exists(current.storageKey))) {
+        throw new BoardError('ابتدا رسانه را بسازید.');
+      }
+      control.save(patch);
+    } else if ('prompt' in patch) {
+      shot.prompt = patch.prompt;
+      ctx.episodesRepo.saveShots(id, shots);
+      control.save(patch);
+    } else {
+      const prev = ctx.artifactsRepo.assetHistory(id).find(a => a.shotKey === key && a.id === patch.versionId);
+      if (!prev || !ctx.storage.exists(prev.storageKey) || !prev.mimeType.startsWith(shot.type + '/')
+          || (await ctx.storage.stat(prev.storageKey)).sha256 !== prev.sha256) {
+        throw new BoardError('فایل این نسخه قابل بازیابی نیست.');
+      }
+      assertEditable(ctx, id, key);
+      ctx.artifactsRepo.registerArtifact({ ...prev });
+      markReview(ctx, id, key);
+    }
+    eventBus.emit({ type: 'episode:updated', episodeId: id });
+    res.json({ ok: true });
+  }));
+
   router.post(
     '/episodes/:id/shots/:shotKey/regenerate',
     asyncRoute((req, res) => {
       const id = getParamString(req.params.id);
       const shotKey = getParamString(req.params.shotKey);
-      const pipelineState = runtime.pipeline.regenerateSingleShot(id, shotKey);
+      const pipelineState = runtime.pipeline.regenerateSingleShot(id, shotKey, req.body?.review === true);
       res.status(202).json({ pipelineState, shotKey });
     })
   );
@@ -858,7 +902,7 @@ export function createEpisodesRouter(
       let dbStep = step;
       let dbShotKey = shotKey;
       if (step === 'cover-raw') {
-        storageKey = `${epBase}/assets/cover/${asciiName}`;
+        storageKey = `${epBase}/assets/cover/${randomUUID()}-${asciiName}`;
         dbStep = 'assets';
         dbShotKey = 'cover';
       } else {
@@ -866,13 +910,22 @@ export function createEpisodesRouter(
           res.status(400).json({ error: 'shotKey is required for step=assets' });
           return;
         }
-        storageKey = `${epBase}/assets/${shotKey}/${asciiName}`;
+        storageKey = `${epBase}/assets/${shotKey}/${randomUUID()}-${asciiName}`;
       }
 
+      const planned = assertEditable(ctx, id, dbShotKey!).shot;
       const meta = await ctx.storage.putBuffer(storageKey, req.file.buffer);
       const mimeType = ASSET_MIME_BY_EXT[ext] ?? req.file.mimetype ?? 'application/octet-stream';
       let durationMs: number | null = null;
-      if (mimeType.startsWith('video/')) {
+      if (planned) {
+        try {
+          durationMs = await inspectMedia(ctx.storage.resolveKey(storageKey), mimeType, planned.type);
+          assertEditable(ctx, id, dbShotKey!);
+        } catch {
+          await ctx.storage.delete(storageKey);
+          throw new BoardError('نوع فایل با شات سازگار نیست یا شات در حال پردازش است.');
+        }
+      } else if (mimeType.startsWith('video/')) {
         try {
           durationMs = await probeAudioDurationMs(ctx.storage.resolveKey(storageKey));
         } catch {
@@ -891,6 +944,7 @@ export function createEpisodesRouter(
         durationMs,
         inputHash: `upload-${meta.sha256.slice(0, 16)}`,
       });
+      if (planned) markReview(ctx, id, dbShotKey!);
       if (dbStep === 'assets' && dbShotKey !== 'cover') {
         ctx.stepsRepo.markStep(episode.id, 'assets', 'done', meta.sha256, null);
       }

@@ -353,7 +353,7 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       const gate2Res = await fetch(`${baseUrl}/api/episodes/${epId}/audio/approve`, {
         method: 'POST',
         headers: authHeaders,
-        body: JSON.stringify({ autoBuild: true }),
+        body: JSON.stringify({ autoBuild: true, review: true }),
       });
       expect(gate2Res.status).toBe(200);
 
@@ -390,6 +390,23 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
         headers: authHeaders,
       });
       expect(resumeRes.status).toBe(202);
+      expect((await waitForStage()).stage).toBe('storyboard');
+      expect(runtime.ctx.artifactsRepo.getCurrent(epId, 'video')).toBeNull();
+      const endpoint = `${baseUrl}/api/episodes/${epId}`;
+      const patch = (key: string, value: object) => fetch(`${endpoint}/shots/${key}`, {
+        method: 'PUT', headers: authHeaders, body: JSON.stringify(value),
+      });
+      const regenerate = (key: string) => fetch(`${endpoint}/shots/${key}/regenerate`, {
+        method: 'POST', headers: authHeaders, body: JSON.stringify({ review: true }),
+      });
+      const current = (key: string) => runtime.ctx.artifactsRepo.getCurrent(epId, 'assets', key)!;
+      const first = current('shot-01');
+      expect((await patch('shot-01', { locked: true })).status).toBe(200);
+      expect((await patch('shot-01', { prompt: 'blocked' })).status).toBe(409);
+      expect((await regenerate('shot-01')).status).toBe(409);
+      expect((await patch('shot-02', { versionId: first.id })).status).toBe(409);
+      const render = await fetch(endpoint + '/storyboard/render', { method: 'POST', headers: authHeaders });
+      expect(render.status).toBe(202);
       await waitForStage();
 
       const doneDetail = await (
@@ -415,6 +432,7 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
 
       // 8. Single-shot regeneration: ONLY shot-02 hits Flow; shot-01 & cover remain cached via input_hash!
       const callsBeforeRegen = callsAfterResume.length;
+      expect((await patch('shot-02', { prompt: 'edited-shot02-still' })).status).toBe(200);
       const regenRes = await fetch(`${baseUrl}/api/episodes/${epId}/shots/shot-02/regenerate`, {
         method: 'POST',
         headers: authHeaders,
@@ -424,7 +442,30 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
 
       const callsAfterRegen = JSON.parse(fs.readFileSync(mockStateFile, 'utf8')).calls;
       expect(callsAfterRegen.length - callsBeforeRegen).toBe(1);
-      expect(callsAfterRegen[callsAfterRegen.length - 1].prompt).toContain('shot02-still');
+      expect(callsAfterRegen[callsAfterRegen.length - 1].prompt).toContain('edited-shot02-still');
+      const old = current('shot-02');
+      expect((await regenerate('shot-02')).status).toBe(202);
+      expect((await waitForStage()).stage).toBe('storyboard');
+      expect(current('shot-01').id).toBe(first.id);
+      expect(current('shot-02').storageKey).not.toBe(old.storageKey);
+      const upload = new FormData();
+      upload.append('step', 'assets');
+      upload.append('shotKey', 'shot-02');
+      upload.append('file', new Blob([fs.readFileSync(samplePng)]), 'manual.png');
+      expect((await fetch(endpoint + '/assets', { method: 'POST', body: upload,
+        headers: { Authorization: `Bearer ${session.token}` } })).status).toBe(201);
+      expect(current('shot-02').storageKey).toContain('manual.png');
+      expect((await patch('shot-02', { versionId: old.id })).status).toBe(200);
+      expect(current('shot-02').storageKey).toBe(old.storageKey);
+      const detail = await (await fetch(endpoint, { headers: authHeaders })).json() as {
+        episode: { storyboard: Array<{ shotKey: string; credits: number }> };
+      };
+      const board = detail.episode.storyboard;
+      expect(board).toEqual(expect.arrayContaining([
+        expect.objectContaining({ shotKey: 'shot-01', locked: true, credits: 15 }),
+        expect.objectContaining({ shotKey: 'shot-02', prompt: 'edited-shot02-still', credits: expect.any(Number) }),
+      ]));
+      expect((await patch('shot-01', { locked: false })).status).toBe(200);
     } finally {
       globalThis.fetch = originalFetch;
       if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;

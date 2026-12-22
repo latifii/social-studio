@@ -54,7 +54,7 @@ export const WizardStep3Voice: React.FC<{
   onGenerateTts: () => void;
   onUploadHumanAudio: (file: File) => void;
   onSaveMinorNarration: () => void;
-  onApproveGate2: () => void;
+  onApproveGate2: (review: boolean) => void;
 }> = ({
   script,
   brandDefaultVoice,
@@ -368,10 +368,15 @@ export const WizardStep3Voice: React.FC<{
       </div>
 
       {/* Gate 2 Approval CTA */}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={() => onApproveGate2(true)}
+          disabled={!scriptApproved || !audioArtifact || busyApprove}
+          className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-40">
+          تأیید صدا و ساخت رسانه‌ها برای بازبینی پیش از رندر
+        </button>
         <button
           type="button"
-          onClick={onApproveGate2}
+          onClick={() => onApproveGate2(false)}
           disabled={!scriptApproved || !audioArtifact || busyApprove}
           className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-900/30 hover:bg-emerald-500 disabled:opacity-40"
         >

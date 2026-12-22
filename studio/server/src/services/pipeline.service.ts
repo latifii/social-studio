@@ -21,6 +21,8 @@ import { JobQueue } from '../queue/job-queue.js';
 import { buildEpisodePackage } from './package.service.js';
 import { runEpisodeQa } from './qa.service.js';
 
+import { assertEditable, markReview } from './storyboard.js';
+
 class HttpStatusError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -433,6 +435,11 @@ export class PipelineService {
   ): Promise<void> {
     if (this.isCancelled(episodeId)) return;
 
+    if (this.ctx.settingsRepo.get('review:' + episodeId, false)) {
+      this.ctx.stepsRepo.markDependentStepsStale(episodeId, ['video', 'cover', 'package']);
+      this.setState(episodeId, { active: false, stage: 'storyboard', startedAt });
+      return;
+    }
     let episode = this.ctx.episodesRepo.getById(episodeId)!;
     let coverProps = this.ctx.episodesRepo.parseCoverProps(episode);
     const coverAsset = this.ctx.artifactsRepo.getCurrent(episodeId, 'assets', 'cover');
@@ -494,8 +501,36 @@ export class PipelineService {
     return this.ctx.episodesRepo.parsePipelineState(this.ctx.episodesRepo.getById(episodeId)!);
   }
 
-  public start(episodeId: string): PipelineState {
+  public renderStoryboard(episodeId: string): PipelineState {
+    const ep = this.assertGatesPassed(episodeId);
+    assertEditable(this.ctx, episodeId, '');
+    const script = this.ctx.episodesRepo.parseScript(ep);
+    const required = script?.scenes.filter(s => s.kind === 'clip' || s.kind === 'still') ?? [];
+    for (const scene of required) {
+      const file = this.ctx.artifactsRepo.getCurrent(episodeId, 'assets', scene.shotKey);
+      if (!file || !this.ctx.storage.exists(file.storageKey) ||
+          !file.mimeType.startsWith(scene.kind === 'clip' ? 'video/' : 'image/')) {
+        throw new HttpStatusError(409, 'رسانهٔ صحنه کامل نیست ' + scene.id);
+      }
+    }
+    const startedAt = new Date().toISOString();
+    this.ctx.settingsRepo.set('reviewShot:' + episodeId, null);
+    this.ctx.settingsRepo.set('review:' + episodeId, false);
+    return this.launchRun(episodeId, async () => {
+      let stage: PipelineStage = 'render_cover';
+      try {
+        await this.continueAfterMedia(episodeId, startedAt, { onStage: s => { stage = s; } });
+      } catch (error) {
+        this.handleRunError(episodeId, startedAt, stage, error);
+      }
+    });
+  }
+
+  public start(episodeId: string, review = false): PipelineState {
+    if (this.activeRuns.has(episodeId)) throw new HttpStatusError(409, 'Pipeline busy');
     this.assertGatesPassed(episodeId);
+    this.ctx.settingsRepo.set('reviewShot:' + episodeId, null);
+    this.ctx.settingsRepo.set('review:' + episodeId, review);
     const startedAt = new Date().toISOString();
     this.setState(episodeId, { active: true, stage: 'align', startedAt });
 
@@ -645,6 +680,12 @@ export class PipelineService {
             }
           }
 
+          const reviewShot = this.ctx.settingsRepo.get<string | null>('reviewShot:' + episodeId, null);
+          if (reviewShot) {
+            if (!this.isCancelled(episodeId)) markReview(this.ctx, episodeId, reviewShot);
+            return;
+          }
+
           // Ensure any remaining unbuilt/failed shots in shotsJson are requested & completed
           // (all already-completed shots are skipped automatically via inputHash cache)
           const reqRes = await this.mediaGate.requestMedia(episodeId, existingSavedShots);
@@ -699,7 +740,8 @@ export class PipelineService {
     });
   }
 
-  public regenerateSingleShot(episodeId: string, shotKey: string): PipelineState {
+  public regenerateSingleShot(episodeId: string, shotKey: string, review = false): PipelineState {
+    assertEditable(this.ctx, episodeId, shotKey);
     const episode = this.assertGatesPassed(episodeId);
     const brand = this.ctx.brandsRepo.getByIdAndVersion(episode.brandId, episode.brandVersionId)!;
     const script = this.ctx.episodesRepo.parseScript(episode);
@@ -738,6 +780,8 @@ export class PipelineService {
     }
 
     const startedAt = new Date().toISOString();
+    this.ctx.settingsRepo.set('reviewShot:' + episodeId, review ? shotKey : null);
+    this.ctx.settingsRepo.set('review:' + episodeId, review);
     this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });
 
     return this.launchRun(episodeId, async () => {
@@ -773,6 +817,10 @@ export class PipelineService {
 
         if (this.isCancelled(episodeId)) return;
 
+        if (review) {
+          markReview(this.ctx, episodeId, shotKey);
+          return;
+        }
         if (shotKey === 'cover') {
           const epNow = this.ctx.episodesRepo.getById(episodeId)!;
           const curCover = this.ctx.episodesRepo.parseCoverProps(epNow);
