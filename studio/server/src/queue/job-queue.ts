@@ -732,16 +732,31 @@ export class JobQueue {
         this.ctx.jobsRepo.updateProgress(job.id, 75);
       }
 
-      if (!localFilePath || !fs.existsSync(localFilePath)) {
-        const dlPath = await provider.downloadJob(externalJobId, projectFolder, {
-          assetTitle: externalJobId,
-        });
-        if (dlPath) localFilePath = dlPath;
+      const isImageExt = (p?: string) =>
+        Boolean(p && /\.(webp|png|jpe?g)$/i.test(p));
+
+      if (!localFilePath || !fs.existsSync(localFilePath) || (shot.type === 'video' && isImageExt(localFilePath))) {
+        try {
+          const dlPath = await provider.downloadJob(externalJobId, projectFolder, {
+            assetTitle: externalJobId,
+          });
+          if (dlPath && fs.existsSync(dlPath) && !(shot.type === 'video' && isImageExt(dlPath))) {
+            localFilePath = dlPath;
+          }
+        } catch {
+          // If fallback download fails and we still have a valid file, continue gracefully
+        }
       }
 
       if (!localFilePath || !fs.existsSync(localFilePath)) {
         throw new Error(
           `Flow job "${externalJobId}" finished without an accessible local file (${localFilePath || 'empty'})`
+        );
+      }
+
+      if (shot.type === 'video' && isImageExt(localFilePath)) {
+        throw new Error(
+          `Flow job "${externalJobId}" for video shot "${shot.shotKey}" returned an image file (${path.basename(localFilePath)}) instead of a video. Retry or download the MP4 directly.`
         );
       }
 

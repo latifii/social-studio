@@ -7,7 +7,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { VideoProps, VideoScene } from '@studio/schema';
-import { resolveAssetUrl } from '../shared/assets';
+import { isVideoAssetKey, resolveAssetUrl } from '../shared/assets';
 import { CaptionsEngine } from '../shared/CaptionsEngine';
 import { getFontFamily, loadLocalFonts } from '../shared/fonts';
 import { KenBurns } from '../shared/KenBurns';
@@ -78,11 +78,19 @@ const SceneRenderer: React.FC<{
     }
     return (
       <AbsoluteFill>
-        <OffthreadVideo
-          src={resolveAssetUrl(scene.assetKey)}
-          muted
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        />
+        {isVideoAssetKey(scene.assetKey) ? (
+          <OffthreadVideo
+            src={resolveAssetUrl(scene.assetKey)}
+            muted
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <KenBurns
+            src={scene.assetKey}
+            motion={scene.motion ?? 'kenburns-in'}
+            durationFrames={durationFrames}
+          />
+        )}
         {scene.overlayBadge && (
           <SceneCalloutOverlay
             text={scene.overlayBadge}

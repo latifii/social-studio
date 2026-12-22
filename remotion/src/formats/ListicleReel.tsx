@@ -10,7 +10,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { VideoProps, VideoScene } from '@studio/schema';
-import { resolveAssetUrl } from '../shared/assets';
+import { isVideoAssetKey, resolveAssetUrl } from '../shared/assets';
 import { CaptionsEngine } from '../shared/CaptionsEngine';
 import { getFontFamily, loadLocalFonts } from '../shared/fonts';
 import { KenBurns } from '../shared/KenBurns';
@@ -18,6 +18,7 @@ import {
   RichMotionScene,
   SceneCalloutOverlay,
   SceneTransitionWrapper,
+  pickContrastText,
 } from '../shared/MotionScenes';
 import { ProgressBar } from '../shared/ProgressBar';
 import { SafeZoneGuides } from '../shared/SafeZoneGuides';
@@ -68,7 +69,7 @@ const ListicleStepBadge: React.FC<{
         <div
           style={{
             backgroundColor: accent,
-            color: bg,
+            color: pickContrastText(accent),
             fontFamily: getFontFamily(displayFont),
             fontSize: 38,
             fontWeight: 900,
@@ -81,7 +82,7 @@ const ListicleStepBadge: React.FC<{
         </div>
         <div
           style={{
-            color: ink,
+            color: pickContrastText('#0A0C12', ink),
             backgroundColor: 'rgba(10, 12, 18, 0.72)',
             padding: '8px 20px',
             borderRadius: 999,
@@ -118,7 +119,7 @@ const ListicleStepBadge: React.FC<{
           height: 78,
           borderRadius: 22,
           backgroundColor: accent,
-          color: bg,
+          color: pickContrastText(accent),
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -133,7 +134,7 @@ const ListicleStepBadge: React.FC<{
       <div
         style={{
           backgroundColor: 'rgba(10, 12, 18, 0.76)',
-          color: ink,
+          color: pickContrastText('#0A0C12', ink),
           border: `1px solid ${accent}66`,
           padding: '8px 18px',
           borderRadius: 14,
@@ -161,11 +162,19 @@ const ListicleSceneBody: React.FC<{
   if (scene.kind === 'clip' && scene.assetKey) {
     return (
       <AbsoluteFill>
-        <OffthreadVideo
-          src={resolveAssetUrl(scene.assetKey)}
-          muted
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        />
+        {isVideoAssetKey(scene.assetKey) ? (
+          <OffthreadVideo
+            src={resolveAssetUrl(scene.assetKey)}
+            muted
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <KenBurns
+            src={scene.assetKey}
+            motion={scene.motion ?? 'kenburns-in'}
+            durationFrames={durationFrames}
+          />
+        )}
         {scene.overlayBadge && (
           <SceneCalloutOverlay
             text={scene.overlayBadge}

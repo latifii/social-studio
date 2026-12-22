@@ -21,6 +21,39 @@ interface MotionTheme {
   motionPreset?: string;
 }
 
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (full.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(full)) {
+    return 0.1;
+  }
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const toLinear = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+export function isLightColor(hex: string): boolean {
+  return hexLuminance(hex) > 0.42;
+}
+
+export function pickContrastText(bgHex: string, preferredInk?: string): string {
+  const bgLight = isLightColor(bgHex);
+  if (preferredInk) {
+    const inkLight = isLightColor(preferredInk);
+    if (bgLight !== inkLight) return preferredInk;
+  }
+  return bgLight ? '#17171A' : '#FAF6EE';
+}
+
 /**
  * Ambient editorial texture layer: radial spotlight + subtle drifting halftone grid + corner framing ticks.
  */
@@ -35,8 +68,9 @@ const EditorialBackdrop: React.FC<{
   const driftY = interpolate(frame, [0, 180], [0, -20], { extrapolateRight: 'extend' });
   const pulse = 0.85 + Math.sin(frame / 18) * 0.15;
 
+  const isLightBackdrop = variant === 'vox' || isLightColor(bg);
   const baseBg = variant === 'vox' ? '#F5EFE2' : bg;
-  const dotColor = variant === 'vox' ? 'rgba(20, 33, 61, 0.10)' : `${accent}22`;
+  const dotColor = isLightBackdrop ? 'rgba(20, 33, 61, 0.10)' : `${accent}22`;
 
   return (
     <AbsoluteFill style={{ backgroundColor: baseBg, overflow: 'hidden' }}>
@@ -46,7 +80,9 @@ const EditorialBackdrop: React.FC<{
           background:
             variant === 'vox'
               ? `radial-gradient(circle at 50% 30%, rgba(255,255,255,0.75) 0%, #EFE5D1 65%, #E3D5BA 100%)`
-              : `radial-gradient(circle at 50% 32%, ${accent}2E 0%, ${accentSecondary}12 36%, ${bg} 74%)`,
+              : isLightBackdrop
+                ? `radial-gradient(circle at 50% 32%, rgba(255,255,255,0.58) 0%, ${accent}14 42%, ${bg} 82%)`
+                : `radial-gradient(circle at 50% 32%, ${accent}2E 0%, ${accentSecondary}12 36%, ${bg} 74%)`,
           opacity: pulse,
         }}
       />
@@ -67,7 +103,7 @@ const EditorialBackdrop: React.FC<{
           position: 'absolute',
           inset: 38,
           borderRadius: 28,
-          border: `1.5px solid ${variant === 'vox' ? 'rgba(20,33,61,0.14)' : 'rgba(255,255,255,0.08)'}`,
+          border: `1.5px solid ${isLightBackdrop ? 'rgba(20,33,61,0.14)' : 'rgba(255,255,255,0.08)'}`,
           pointerEvents: 'none',
         }}
       />
@@ -146,7 +182,11 @@ const MaskedWordReveal: React.FC<{
                 color: isHighlighted ? accent : color,
                 transform: `translateY(${translateY}%)`,
                 opacity,
-                textShadow: isHighlighted ? `0 8px 28px ${accent}44` : '0 6px 24px rgba(0,0,0,0.35)',
+                textShadow: isHighlighted
+                  ? `0 8px 28px ${accent}38`
+                  : isLightColor(color)
+                    ? '0 6px 24px rgba(0,0,0,0.35)'
+                    : '0 2px 10px rgba(23,23,26,0.10)',
               }}
             >
               {word}
@@ -183,6 +223,11 @@ const KineticSlamScene: React.FC<{
   });
 
   const fontSize = text.length > 34 ? 66 : text.length > 22 ? 78 : 88;
+  const lightBrand = isLightColor(theme.bg);
+  const cardTextColor = lightBrand
+    ? pickContrastText('#FFFBF2', theme.ink)
+    : pickContrastText('#121622', theme.ink);
+  const subtitleColor = lightBrand ? 'rgba(23, 23, 26, 0.74)' : 'rgba(255,255,255,0.82)';
 
   return (
     <AbsoluteFill style={{ opacity: exitOpacity }}>
@@ -205,9 +250,13 @@ const KineticSlamScene: React.FC<{
             width: '100%',
             padding: '54px 48px',
             borderRadius: 34,
-            border: `2px solid ${theme.accent}66`,
-            background: 'linear-gradient(145deg, rgba(18,22,34,0.88) 0%, rgba(10,12,20,0.78) 100%)',
-            boxShadow: `0 28px 70px rgba(0,0,0,0.55), 0 0 48px ${theme.accent}1E`,
+            border: `2px solid ${theme.accent}${lightBrand ? '77' : '66'}`,
+            background: lightBrand
+              ? 'linear-gradient(145deg, rgba(255,252,245,0.96) 0%, rgba(250,242,226,0.92) 100%)'
+              : 'linear-gradient(145deg, rgba(18,22,34,0.88) 0%, rgba(10,12,20,0.78) 100%)',
+            boxShadow: lightBrand
+              ? `0 24px 60px rgba(23,23,26,0.14), 0 0 36px ${theme.accent}1A`
+              : `0 28px 70px rgba(0,0,0,0.55), 0 0 48px ${theme.accent}1E`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -220,7 +269,7 @@ const KineticSlamScene: React.FC<{
               style={{
                 padding: '8px 24px',
                 borderRadius: 999,
-                backgroundColor: `${theme.accent}22`,
+                backgroundColor: `${theme.accent}${lightBrand ? '18' : '22'}`,
                 border: `1.5px solid ${theme.accent}`,
                 color: theme.accent,
                 fontFamily: getFontFamily(theme.bodyFont),
@@ -245,7 +294,7 @@ const KineticSlamScene: React.FC<{
             text={text}
             fontFamily={getFontFamily(theme.displayFont)}
             fontSize={fontSize}
-            color={theme.ink}
+            color={cardTextColor}
             accent={theme.accent}
           />
 
@@ -255,7 +304,7 @@ const KineticSlamScene: React.FC<{
                 fontFamily: getFontFamily(theme.bodyFont),
                 fontSize: 34,
                 fontWeight: 600,
-                color: 'rgba(255,255,255,0.82)',
+                color: subtitleColor,
                 textAlign: 'center',
                 lineHeight: 1.45,
                 opacity: subIn,
@@ -332,7 +381,7 @@ const VoxPaperScene: React.FC<{
               position: 'absolute',
               top: -28,
               backgroundColor: theme.accent,
-              color: inkDark,
+              color: pickContrastText(theme.accent),
               border: `3px solid ${inkDark}`,
               padding: '8px 32px',
               fontFamily: getFontFamily(theme.bodyFont),
@@ -411,6 +460,11 @@ const ComparisonSplitScene: React.FC<{
 
   const leftLabel = mg.compareLeft || 'گزینه اول';
   const rightLabel = mg.compareRight || 'گزینه دوم';
+  const lightBrand = isLightColor(theme.bg);
+  const headerColor = pickContrastText(theme.bg, theme.ink);
+  const card1TextColor = lightBrand
+    ? pickContrastText('#FFFBF2', theme.ink)
+    : 'rgba(255,255,255,0.88)';
 
   return (
     <AbsoluteFill style={{ opacity: exitOpacity }}>
@@ -434,7 +488,7 @@ const ComparisonSplitScene: React.FC<{
             fontFamily: getFontFamily(theme.displayFont),
             fontSize: 64,
             fontWeight: 900,
-            color: theme.ink,
+            color: headerColor,
             textAlign: 'center',
             opacity: headerIn,
             transform: `translateY(${interpolate(headerIn, [0, 1], [-24, 0])}px)`,
@@ -458,16 +512,20 @@ const ComparisonSplitScene: React.FC<{
               width: '100%',
               padding: '36px 40px',
               borderRadius: 28,
-              backgroundColor: 'rgba(20, 24, 36, 0.86)',
-              border: '2px solid rgba(255,255,255,0.16)',
+              backgroundColor: lightBrand ? 'rgba(255, 252, 245, 0.92)' : 'rgba(20, 24, 36, 0.86)',
+              border: lightBrand
+                ? '2px solid rgba(23, 23, 26, 0.16)'
+                : '2px solid rgba(255,255,255,0.16)',
               textAlign: 'center',
               fontFamily: getFontFamily(theme.displayFont),
               fontSize: 56,
               fontWeight: 800,
-              color: 'rgba(255,255,255,0.82)',
+              color: card1TextColor,
               transform: `translateX(${interpolate(leftIn, [0, 1], [80, 0])}px)`,
               opacity: leftIn,
-              boxShadow: '0 18px 42px rgba(0,0,0,0.45)',
+              boxShadow: lightBrand
+                ? '0 16px 38px rgba(23,23,26,0.12)'
+                : '0 18px 42px rgba(0,0,0,0.45)',
             }}
           >
             {leftLabel}
@@ -480,7 +538,7 @@ const ComparisonSplitScene: React.FC<{
               height: 82,
               borderRadius: 999,
               backgroundColor: theme.accent,
-              color: theme.bg,
+              color: pickContrastText(theme.accent),
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -500,7 +558,9 @@ const ComparisonSplitScene: React.FC<{
               width: '100%',
               padding: '40px 42px',
               borderRadius: 28,
-              background: `linear-gradient(135deg, ${theme.accent}2A 0%, rgba(20, 24, 36, 0.94) 100%)`,
+              background: lightBrand
+                ? `linear-gradient(135deg, ${theme.accent}1A 0%, rgba(255, 252, 245, 0.96) 100%)`
+                : `linear-gradient(135deg, ${theme.accent}2A 0%, rgba(20, 24, 36, 0.94) 100%)`,
               border: `3px solid ${theme.accent}`,
               textAlign: 'center',
               fontFamily: getFontFamily(theme.displayFont),
@@ -509,7 +569,9 @@ const ComparisonSplitScene: React.FC<{
               color: theme.accent,
               transform: `translateX(${interpolate(rightIn, [0, 1], [-80, 0])}px) scale(${interpolate(rightIn, [0, 1], [0.94, 1])})`,
               opacity: rightIn,
-              boxShadow: `0 22px 54px rgba(0,0,0,0.55), 0 0 36px ${theme.accent}33`,
+              boxShadow: lightBrand
+                ? `0 18px 44px rgba(23,23,26,0.14), 0 0 28px ${theme.accent}22`
+                : `0 22px 54px rgba(0,0,0,0.55), 0 0 36px ${theme.accent}33`,
             }}
           >
             {rightLabel}
@@ -543,6 +605,12 @@ const StatCounterScene: React.FC<{
     extrapolateRight: 'clamp',
   });
 
+  const lightBrand = isLightColor(theme.bg);
+  const labelColor = lightBrand
+    ? pickContrastText('#FFFBF2', theme.ink)
+    : pickContrastText('#0E121C', theme.ink);
+  const subtitleColor = lightBrand ? 'rgba(23, 23, 26, 0.72)' : 'rgba(255,255,255,0.75)';
+
   return (
     <AbsoluteFill style={{ opacity: exitOpacity }}>
       <EditorialBackdrop
@@ -564,9 +632,11 @@ const StatCounterScene: React.FC<{
             width: '100%',
             padding: '58px 48px',
             borderRadius: 36,
-            backgroundColor: 'rgba(14, 18, 28, 0.88)',
+            backgroundColor: lightBrand ? 'rgba(255, 252, 245, 0.95)' : 'rgba(14, 18, 28, 0.88)',
             border: `2.5px solid ${theme.accent}`,
-            boxShadow: `0 26px 68px rgba(0,0,0,0.58), 0 0 44px ${theme.accent}28`,
+            boxShadow: lightBrand
+              ? `0 24px 60px rgba(23,23,26,0.14), 0 0 36px ${theme.accent}1E`
+              : `0 26px 68px rgba(0,0,0,0.58), 0 0 44px ${theme.accent}28`,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -582,7 +652,7 @@ const StatCounterScene: React.FC<{
               lineHeight: 1.05,
               transform: `scale(${interpolate(pop, [0, 1], [0.65, 1])})`,
               opacity: pop,
-              textShadow: `0 12px 36px ${theme.accent}44`,
+              textShadow: `0 12px 36px ${theme.accent}38`,
             }}
           >
             {mg.metricValue || text}
@@ -594,7 +664,7 @@ const StatCounterScene: React.FC<{
               width: '82%',
               height: 12,
               borderRadius: 999,
-              backgroundColor: 'rgba(255,255,255,0.12)',
+              backgroundColor: lightBrand ? 'rgba(23,23,26,0.10)' : 'rgba(255,255,255,0.12)',
               overflow: 'hidden',
             }}
           >
@@ -613,7 +683,7 @@ const StatCounterScene: React.FC<{
               fontFamily: getFontFamily(theme.displayFont),
               fontSize: 54,
               fontWeight: 800,
-              color: theme.ink,
+              color: labelColor,
               textAlign: 'center',
               lineHeight: 1.3,
             }}
@@ -627,7 +697,7 @@ const StatCounterScene: React.FC<{
                 fontFamily: getFontFamily(theme.bodyFont),
                 fontSize: 30,
                 fontWeight: 600,
-                color: 'rgba(255,255,255,0.75)',
+                color: subtitleColor,
                 textAlign: 'center',
               }}
             >
@@ -744,13 +814,13 @@ export const SceneCalloutOverlay: React.FC<{
           gap: 14,
           padding: '14px 28px',
           borderRadius: 999,
-          backgroundColor: 'rgba(10, 12, 20, 0.78)',
+          backgroundColor: 'rgba(10, 12, 20, 0.80)',
           border: `2px solid ${accent}`,
           boxShadow: `0 14px 36px rgba(0,0,0,0.5), 0 0 22px ${accent}33`,
           fontFamily: getFontFamily(bodyFont),
           fontSize: 32,
           fontWeight: 800,
-          color: ink,
+          color: pickContrastText('#0A0C14', ink),
         }}
       >
         <span
