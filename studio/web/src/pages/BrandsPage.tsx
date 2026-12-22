@@ -8,6 +8,7 @@ import {
   ensureMediaNonce,
   studioApi,
 } from '../api/client';
+import { MemoryPanel } from '../components/MemoryPanel';
 import { CharactersPanel } from '../components/CharactersPanel';
 
 function createEmptyBrandDraft(presets: Array<{ name: string; data: Record<string, unknown> }>): BrandProfile {
@@ -736,6 +737,7 @@ export const BrandsPage: React.FC = () => {
         )}
         {selectedSlug && (
           <div className="mt-6">
+            {!isNew && <MemoryPanel key={selectedSlug} slug={selectedSlug} />}
             <CharactersPanel brandSlug={selectedSlug} />
           </div>
         )}

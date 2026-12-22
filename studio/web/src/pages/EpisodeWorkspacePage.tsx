@@ -562,6 +562,7 @@ export const EpisodeWorkspacePage: React.FC<{
 
           {activeStep === 3 && (
             <WizardStep3Voice
+              episodeId={detail.episode.id}
               script={scriptDraft}
               brandDefaultVoice={detail.brand.profile.audio.voice}
               brandDefaultTempo={detail.brand.profile.audio.tempo}

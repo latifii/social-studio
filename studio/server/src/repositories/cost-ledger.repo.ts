@@ -11,6 +11,17 @@ export class CostLedgerRepository {
       .where(and(eq(costLedger.episodeId, episodeId), eq(costLedger.unitType, 'flow_credits'))).all();
   }
 
+  public recordFlow(params: { brandId: string; episodeId: string; jobId: string;
+    provider: string; accountLabel: string; units: number }) {
+    const prior = this.db.select().from(costLedger).where(and(eq(costLedger.jobId, params.jobId),
+      eq(costLedger.unitType, 'flow_credits'))).get();
+    if (prior) {
+      this.db.update(costLedger).set({ units: params.units }).where(eq(costLedger.id, prior.id)).run();
+    } else {
+      this.record({ ...params, unitType: 'flow_credits' });
+    }
+  }
+
   public record(params: {
     brandId: string;
     episodeId: string;

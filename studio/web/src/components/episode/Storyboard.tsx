@@ -57,6 +57,24 @@ export function Storyboard({ detail, refresh, regenerate }: {
       notify(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
   }
+  async function confirmRegeneration() {
+    if (!shot) return;
+    setBusy(true);
+    notify('');
+    try {
+      const plan = await studioApi.budget(id);
+      const cost = (shot.type === 'video' ? plan.videoRate : plan.imageRate) * (shot.variants ?? 1);
+      if (plan.remaining !== null && cost > plan.remaining) {
+        notify('اعتبار کافی نیست. برای این شات ' + fa(cost) + ' اعتبار لازم است.');
+        return;
+      }
+      if (window.confirm('هزینهٔ تقریبی بازتولید این شات ' + fa(cost) + ' اعتبار Flow است. ادامه می‌دهید؟')) {
+        regenerate(shot.shotKey);
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  }
   return <section dir="rtl" className="min-w-0 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100">
     <header className="flex flex-wrap items-center justify-between gap-3 p-4">
       <div>
@@ -113,7 +131,7 @@ export function Storyboard({ detail, refresh, regenerate }: {
             <button type="button" className={action} disabled={disabled || shot.locked || !dirty || !text.trim()}
               onClick={() => run(() => studioApi.editShot(id,key,{ prompt: text.trim() }), 'پرامپت ذخیره شد. برای تغییر فایل، شات را بازتولید کنید.')}>ذخیره پرامپت</button>
             <button type="button" className={action + ' bg-indigo-600 text-white'} disabled={disabled || shot.locked || dirty}
-              onClick={() => { if (window.confirm('این شات با مصرف اعتبار Flow دوباره ساخته شود؟')) regenerate(key); }}>
+              onClick={confirmRegeneration}>
               <RotateCcw size={14}/> بازتولید همین شات
             </button>
             <button type="button" className={action} disabled={disabled || (!current && !shot.locked) || dirty}

@@ -137,6 +137,28 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       });
       expect(approveRes.status).toBe(200);
 
+      const url = `${baseUrl}/api/episodes/${ep.id}`;
+      const put = (endpoint: string, value: unknown) => fetch(endpoint, {
+        method: 'PUT', headers: authHeaders, body: JSON.stringify(value),
+      });
+      const prefs = { videoRate: 19, imageRate: 2, preferences: 'Warm tone', visualStyle: 'blue clay' };
+      const memoryUrl = baseUrl + '/api/brands/bugezehn/memory';
+      expect((await put(memoryUrl, prefs)).status).toBe(200);
+      const saved = await (await fetch(memoryUrl, { headers: authHeaders })).json();
+      expect(saved).toMatchObject({ settings: prefs, recent: [{ hook: 'چرا؟' }] });
+      const budgetUrl = url + '/budget';
+      const plan = async () => (await fetch(budgetUrl, { headers: authHeaders })).json();
+      expect(await plan()).toMatchObject({ estimate: 21, spent: 0, reserved: 0 });
+      expect((await put(budgetUrl, { limit: -1 })).status).toBe(400);
+      expect((await put(budgetUrl, { limit: 20 })).status).toBe(200);
+      const media = (shots: unknown[]) => fetch(url + '/media/request', {
+        method: 'POST', headers: authHeaders, body: JSON.stringify({ shots }),
+      });
+      const video = { shotKey: 'shot-01', type: 'video', prompt: 'Clay brain', durationSec: 5 };
+      const still = { shotKey: 'shot-02', type: 'image', prompt: 'Clay lamp', maxCredits: 35 };
+      expect((await media([video, still])).status).toBe(409);
+      expect(started.runtime.ctx.jobsRepo.list(ep.id)).toHaveLength(0);
+      expect((await put(budgetUrl, { limit: null })).status).toBe(200);
       const reqMediaRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/media/request`, {
         method: 'POST',
         headers: authHeaders,
@@ -157,6 +179,12 @@ describe('@studio/server Express API, security, and MediaGate', () => {
 
       const job1Id = reqMediaData.createdJobs[0].job.id;
       const job2Id = reqMediaData.createdJobs[1].job.id;
+      const duplicate = await media([video, still]);
+      expect(duplicate.status).toBe(201);
+      expect(started.runtime.ctx.jobsRepo.list(ep.id)).toHaveLength(2);
+      expect(started.runtime.ctx.jobsRepo.getById(job1Id)?.payloadJson).toContain('blue clay');
+      expect(await plan()).toMatchObject({ reserved: 21 });
+      expect((await put(budgetUrl, { limit: 10 })).status).toBe(409);
 
       // 8. register_media rejects files outside allowed import roots (403)
       const outsideFile = path.join(repoRoot, 'package.json');
@@ -194,6 +222,8 @@ describe('@studio/server Express API, security, and MediaGate', () => {
         artifact: { storageKey: string };
       };
       expect(importJson.job.status).toBe('done');
+      expect(await plan()).toMatchObject({ spent: 15, reserved: 2 });
+      expect(await (await media([video, still])).json()).toMatchObject({ cachedShots: ['shot-01'] });
       expect(importJson.job.externalJobId).toBe('flow-ext-99');
 
       // 10. Nonce storage URL serves uploaded file with Range support, wrong nonce returns 403

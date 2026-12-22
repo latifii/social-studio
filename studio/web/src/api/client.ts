@@ -141,6 +141,20 @@ export type ShotVersion = {
 };
 export type BoardShot = Shot & { locked: boolean; credits: number; versions: ShotVersion[] };
 
+export type MemorySettings = {
+  preferences: string; visualStyle: string; videoRate: number; imageRate: number;
+};
+export type BrandMemory = {
+  settings: MemorySettings;
+  recent: { title: string; hook: string | null; topic: string }[];
+};
+export type FlowBudget = {
+  limit: number | null; remaining: number | null; spent: number; reserved: number;
+  estimate: number; videoRate: number; imageRate: number; approximate: boolean;
+  planned: { shotKey: string; type: 'video' | 'image'; credits: number }[];
+  cached: string[];
+};
+
 export interface EpisodeDetailResponse {
   episode: {
     id: string;
@@ -278,6 +292,14 @@ export interface AiProviderStatus {
 }
 
 export const studioApi = {
+  memory: (slug: string) => apiRequest<BrandMemory>('GET', `/api/brands/${encodeURIComponent(slug)}/memory`),
+  saveMemory: (slug: string, settings: MemorySettings) =>
+    apiRequest<{ settings: MemorySettings }>('PUT', `/api/brands/${encodeURIComponent(slug)}/memory`, settings),
+  budget: (id: string) => apiRequest<FlowBudget>('GET', `/api/episodes/${encodeURIComponent(id)}/budget`),
+  saveLimit: (id: string, limit: number | null) =>
+    apiRequest<Pick<FlowBudget, 'limit' | 'remaining' | 'spent' | 'reserved'>>(
+      'PUT', `/api/episodes/${encodeURIComponent(id)}/budget`, { limit }),
+
   getPresets: () =>
     apiRequest<{ presets: Array<{ name: string; data: Record<string, unknown> }> }>('GET', '/api/presets'),
 

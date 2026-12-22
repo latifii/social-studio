@@ -24,6 +24,7 @@ export interface ScriptGenSourceImage {
 }
 
 export interface PreviousEpisodeSummary {
+  topic?: string;
   title: string;
   hook?: string | null;
 }
@@ -56,6 +57,7 @@ export interface ScriptGenerateParams {
 }
 
 export interface ScriptReviseParams {
+  previousEpisodes?: PreviousEpisodeSummary[];
   episodeId?: string;
   brand: BrandProfile;
   currentScript: Script;
@@ -106,7 +108,7 @@ function formatBrandContext(brand: BrandProfile, previousEpisodes: PreviousEpiso
     previousEpisodes.length > 0
       ? previousEpisodes
           .slice(-15)
-          .map((ep, idx) => `${idx + 1}. ${ep.title}${ep.hook ? ` — هوک: ${ep.hook}` : ''}`)
+          .map((ep, idx) => `${idx + 1}. ${ep.title}${ep.topic && ep.topic !== ep.title ? ' — ' + ep.topic : ''}${ep.hook ? ` — هوک: ${ep.hook}` : ''}`)
           .join('\n')
       : 'ندارد';
 
@@ -516,7 +518,7 @@ export function buildReviseScriptPrompt(params: ScriptReviseParams): string {
     'Apply the user’s Persian revision instructions below to the existing script, decoupage, character casting, motion graphics, and coverSuggestion.',
     '',
     '=== BRAND CONTEXT ===',
-    formatBrandContext(params.brand, []),
+    formatBrandContext(params.brand, params.previousEpisodes ?? []),
     '',
     '=== EXISTING BRAND / EPISODE CHARACTERS ===',
     formatExistingCharacters(params.existingCharacters),

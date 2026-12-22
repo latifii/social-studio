@@ -1,3 +1,4 @@
+import { BudgetPanel } from './BudgetPanel';
 import { Storyboard } from './Storyboard';
 import React, { useMemo, useState } from 'react';
 import { Player } from '@remotion/player';
@@ -190,6 +191,8 @@ export const WizardStep4Pipeline: React.FC<{
 
   return (
     <div className="space-y-6">
+      <BudgetPanel key={detail.episode.id} id={detail.episode.id}
+        revision={[pipelineState.stage, ...detail.artifacts.map(a => a.id), ...detail.jobs.slice(0, 5).map(j => j.status)].join(':')} />
       {/* Live 6-Stage Pipeline Bar */}
       <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

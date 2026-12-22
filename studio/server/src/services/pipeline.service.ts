@@ -21,6 +21,7 @@ import { JobQueue } from '../queue/job-queue.js';
 import { buildEpisodePackage } from './package.service.js';
 import { runEpisodeQa } from './qa.service.js';
 
+import { balance, checkBudget, estimateShot, memory } from './brand-memory.js';
 import { assertEditable, markReview } from './storyboard.js';
 
 class HttpStatusError extends Error {
@@ -334,6 +335,34 @@ export class PipelineService {
     }
 
     return assetRefs;
+  }
+
+  public async estimate(episodeId: string) {
+    const episode = this.ctx.episodesRepo.getById(episodeId);
+    if (!episode) throw new HttpStatusError(404, 'Episode not found');
+    const brand = this.ctx.brandsRepo.getByIdAndVersion(episode.brandId, episode.brandVersionId)!;
+    const script = this.ctx.episodesRepo.parseScript(episode);
+    const audio = this.ctx.artifactsRepo.getCurrent(episodeId, 'audio');
+    const timestamps = this.ctx.artifactsRepo.getCurrent(episodeId, 'timestamps');
+    const aligned = this.ctx.stepsRepo.listByEpisode(episodeId)
+      .some(step => step.step === 'timestamps' && step.status === 'done');
+    const captions = aligned && timestamps && this.ctx.storage.exists(timestamps.storageKey)
+      ? z.array(CaptionWordSchema).parse(JSON.parse((await this.ctx.storage.readBuffer(timestamps.storageKey)).toString()))
+      : [];
+    const shots = script && episode.scriptApproved ? await this.buildLockedShots({
+      episodeId, script, brand: brand.profile, captions,
+      brief: this.ctx.episodesRepo.parseBrief(episode),
+      coverProps: this.ctx.episodesRepo.parseCoverProps(episode),
+      narrationDurationMs: audio?.durationMs ?? brand.profile.contentRules.targetDurationSec * 1000,
+    }) : [];
+    const preview = shots.length ? await this.mediaGate.requestMedia(episodeId, shots, { preview: true }) : null;
+    const planned = preview?.planned ?? [];
+    const { imageRate, videoRate } = memory(this.ctx, brand.id);
+    return {
+      ...balance(this.ctx, episodeId), imageRate, videoRate, planned,
+      cached: preview?.cachedShots ?? [], approximate: !captions.length,
+      estimate: planned.reduce((sum, item) => sum + item.credits, 0),
+    };
   }
 
   private async runAlignAndBuildShots(episodeId: string): Promise<Shot[]> {
@@ -780,6 +809,7 @@ export class PipelineService {
     }
 
     const startedAt = new Date().toISOString();
+    checkBudget(this.ctx, episodeId, estimateShot(targetShot, memory(this.ctx, brand.id)));
     this.ctx.settingsRepo.set('reviewShot:' + episodeId, review ? shotKey : null);
     this.ctx.settingsRepo.set('review:' + episodeId, review);
     this.setState(episodeId, { active: true, stage: 'media_gen', startedAt });

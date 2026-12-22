@@ -36,7 +36,10 @@ const TONE_PRESETS: Array<{ id: string; label: string; prompt: string }> = [
   },
 ];
 
+import { BudgetPanel } from './BudgetPanel';
+
 export const WizardStep3Voice: React.FC<{
+  episodeId: string;
   script: Script;
   brandDefaultVoice: string;
   brandDefaultTempo: number;
@@ -56,6 +59,7 @@ export const WizardStep3Voice: React.FC<{
   onSaveMinorNarration: () => void;
   onApproveGate2: (review: boolean) => void;
 }> = ({
+  episodeId,
   script,
   brandDefaultVoice,
   brandDefaultTempo,
@@ -367,6 +371,7 @@ export const WizardStep3Voice: React.FC<{
         )}
       </div>
 
+      <BudgetPanel key={episodeId} id={episodeId} revision={audioArtifact?.id} />
       {/* Gate 2 Approval CTA */}
       <div className="flex flex-wrap justify-end gap-3">
         <button type="button" onClick={() => onApproveGate2(true)}

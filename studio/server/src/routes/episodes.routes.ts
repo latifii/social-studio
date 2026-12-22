@@ -1,3 +1,4 @@
+import { balance, BudgetError, credits, recent, withMemory } from '../services/brand-memory.js';
 import { assertEditable, boardData, BoardError, markReview, shotControl } from '../services/storyboard.js';
 import { inspectMedia } from '../media/probe.js';
 import { randomUUID } from 'node:crypto';
@@ -376,13 +377,8 @@ export function createEpisodesRouter(
         return;
       }
 
-      const prevEpisodes = ctx.episodesRepo
-        .listByBrand(brand.id)
-        .filter((e) => e.id !== episode!.id)
-        .map((e) => ({
-          title: e.title,
-          hook: ctx.episodesRepo.parseScript(e)?.hook ?? null,
-        }));
+      const prevEpisodes = recent(ctx, brand.id, id);
+      const profile = withMemory(ctx, brand.id, brand.profile);
 
       const existingBrandCharacters = runtime.conn.db
         .select()
@@ -406,7 +402,7 @@ export function createEpisodesRouter(
         brief.mode === 'manual-script'
           ? await generator.decoupageFromManualNarration({
               episodeId: id,
-              brand: brand.profile,
+              brand: profile,
               brief,
               previousEpisodes: prevEpisodes,
               existingCharacters: existingBrandCharacters,
@@ -414,7 +410,7 @@ export function createEpisodesRouter(
             })
           : await generator.generateFromBrief({
               episodeId: id,
-              brand: brand.profile,
+              brand: profile,
               brief,
               previousEpisodes: prevEpisodes,
               existingCharacters: existingBrandCharacters,
@@ -556,7 +552,8 @@ export function createEpisodesRouter(
       const generator = runtime.aiProviderManager.getScriptGenerator();
       const revRes = await generator.reviseScript({
         episodeId: id,
-        brand: brand.profile,
+        brand: withMemory(ctx, brand.id, brand.profile),
+        previousEpisodes: recent(ctx, brand.id, id),
         currentScript,
         currentCoverSuggestion: existingCover
           ? {
@@ -700,6 +697,26 @@ export function createEpisodesRouter(
       res.json({ pipelineState });
     })
   );
+
+  router.route('/episodes/:id/budget').get(asyncRoute(async (req, res) => {
+    res.json(await runtime.pipeline.estimate(getParamString(req.params.id)));
+  })).put(asyncRoute((req, res) => {
+    const id = getParamString(req.params.id);
+    const ep = ctx.episodesRepo.getById(id);
+    if (!ep) return void res.status(404).json({ error: 'Episode not found' });
+    const { limit } = z.object({ limit: credits.nullable() }).parse(req.body);
+    const current = balance(ctx, id);
+    if (limit !== null && limit < current.spent + current.reserved) {
+      throw new BudgetError('سقف از مجموع هزینه ثبت‌شده و اعتبار رزروشده کمتر است.');
+    }
+    const outstanding = ctx.jobsRepo.list(id).some(j => j.type === 'media_gen' &&
+      ['queued', 'running', 'needs_review'].includes(j.status));
+    if (outstanding && (current.limit === null || (limit !== null && limit < current.limit))) {
+      throw new BudgetError('برای کاهش سقف ابتدا کارهای رسانه را تکمیل یا لغو کنید.');
+    }
+    ctx.settingsRepo.set('limit:' + id, limit);
+    res.json(balance(ctx, id));
+  }));
 
   router.post('/episodes/:id/storyboard/render', asyncRoute((req, res) => {
     res.status(202).json({ pipelineState: runtime.pipeline.renderStoryboard(getParamString(req.params.id)) });

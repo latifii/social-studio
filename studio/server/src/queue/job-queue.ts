@@ -1,3 +1,4 @@
+import { checkBudget, estimateShot, memory } from '../services/brand-memory.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -656,6 +657,7 @@ export class JobQueue {
             shot?: Shot;
             resolvedPrompt?: string;
             maxCredits?: number;
+            estimate?: number;
             force?: boolean;
           })
         : {};
@@ -705,15 +707,22 @@ export class JobQueue {
       let creditsSpent: number | undefined;
       let localFilePath: string | undefined;
 
+      const price = payload.estimate ?? estimateShot(shot, memory(this.ctx, brand.id));
+      const accountLabel = job.accountLabel || this.ctx.settingsRepo.get<string>('activeFlowAccountLabel', 'flow-1');
+      const bill = (units: number) => this.ctx.costLedgerRepo.recordFlow({
+        brandId: brand.id, episodeId: episode.id, jobId: job.id, provider: provider.id, accountLabel, units,
+      });
       if (!externalJobId) {
+        const remaining = checkBudget(this.ctx, episode.id, price, job.id);
         const genRes = await provider.generateShot({
           project: projectFolder,
           shot: resolvedShot,
           resolvedPrompt,
-          maxCredits,
+          maxCredits: remaining === null ? maxCredits : Math.min(maxCredits, price, remaining),
         });
         externalJobId = genRes.externalJobId;
         creditsSpent = genRes.creditsSpent;
+        if (genRes.status !== 'needs_review') bill(creditsSpent ?? (remaining === null ? 0 : price));
         localFilePath = genRes.localFilePath;
         this.ctx.jobsRepo.updateExternalJobId(job.id, externalJobId);
         this.ctx.jobsRepo.updateProgress(job.id, 25);
@@ -728,6 +737,7 @@ export class JobQueue {
           signal: abortController.signal,
         });
         creditsSpent = waitRes.creditsSpent ?? creditsSpent;
+        if (creditsSpent !== undefined) bill(creditsSpent);
         localFilePath = waitRes.localFilePath ?? localFilePath;
         this.ctx.jobsRepo.updateProgress(job.id, 75);
       }
@@ -785,19 +795,6 @@ export class JobQueue {
         durationMs,
         inputHash: job.inputHash ?? meta.sha256,
         jobId: job.id,
-      });
-
-      const activeAccount =
-        job.accountLabel ||
-        this.ctx.settingsRepo.get<string>('activeFlowAccountLabel', 'flow-1');
-      this.ctx.costLedgerRepo.record({
-        brandId: brand.id,
-        episodeId: episode.id,
-        jobId: job.id,
-        provider: provider.id,
-        accountLabel: activeAccount,
-        unitType: 'flow_credits',
-        units: creditsSpent ?? 0,
       });
 
       this.ctx.jobsRepo.updateProgress(job.id, 100);

@@ -1,3 +1,4 @@
+import { memory, memorySchema, recent } from '../services/brand-memory.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
@@ -15,6 +16,18 @@ const ALLOWED_REF_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 export function createBrandsRouter(runtime: StudioRuntime): Router {
   const router = Router();
   const { ctx, eventBus } = runtime;
+
+  router.route('/brands/:slug/memory').get(asyncRoute((req, res) => {
+    const brand = ctx.brandsRepo.getBySlug(getParamString(req.params.slug));
+    if (!brand) return void res.status(404).json({ error: 'Brand not found' });
+    res.json({ settings: memory(ctx, brand.id), recent: recent(ctx, brand.id).reverse() });
+  })).put(asyncRoute((req, res) => {
+    const brand = ctx.brandsRepo.getBySlug(getParamString(req.params.slug));
+    if (!brand) return void res.status(404).json({ error: 'Brand not found' });
+    const settings = memorySchema.parse(req.body);
+    ctx.settingsRepo.set('memory:' + brand.id, settings);
+    res.json({ settings });
+  }));
 
   router.get(
     '/presets',

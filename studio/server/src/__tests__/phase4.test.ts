@@ -350,6 +350,10 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       };
 
       // 6. Gate 2 Approve -> Pipeline starts automatically, generates shot-01, pauses on shot-02 out-of-credits!
+      const budgetUrl = `${baseUrl}/api/episodes/${epId}/budget`;
+      expect((await fetch(budgetUrl, {
+        method: 'PUT', headers: authHeaders, body: JSON.stringify({ limit: 15 }),
+      })).status).toBe(200);
       const gate2Res = await fetch(`${baseUrl}/api/episodes/${epId}/audio/approve`, {
         method: 'POST',
         headers: authHeaders,
@@ -429,6 +433,9 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       // Verify shot-01 was NOT regenerated on resume (only shot-02 + cover)
       const callsAfterResume = JSON.parse(fs.readFileSync(mockStateFile, 'utf8')).calls;
       expect(callsAfterResume.length - callsBeforeResume).toBe(2);
+      expect(callsAfterResume[0].max_credits).toBe(15);
+      expect(await (await fetch(budgetUrl, { headers: authHeaders })).json())
+        .toMatchObject({ limit: 15, remaining: 0, spent: 15, reserved: 0 });
 
       // 8. Single-shot regeneration: ONLY shot-02 hits Flow; shot-01 & cover remain cached via input_hash!
       const callsBeforeRegen = callsAfterResume.length;

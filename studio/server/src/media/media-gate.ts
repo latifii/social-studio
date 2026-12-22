@@ -1,3 +1,4 @@
+import { balance, BudgetError, checkBudget, estimateShot, memory, withMemory } from '../services/brand-memory.js';
 import { shotControl } from '../services/storyboard.js';
 import path from 'node:path';
 import {
@@ -127,7 +128,7 @@ export class MediaGate {
   public async requestMedia(
     episodeId: string,
     shotsRaw: unknown,
-    options?: { forceShotKeys?: string[] }
+    options?: { forceShotKeys?: string[]; preview?: boolean }
   ): Promise<{
     mode: 'direct-mcp' | 'agent-bridge';
     accountLabel: string;
@@ -138,6 +139,7 @@ export class MediaGate {
       maxCredits: number;
     }>;
     cachedShots: string[];
+    planned: Array<{ shotKey: string; type: Shot['type']; credits: number }>;
   }> {
     const episode = this.ctx.episodesRepo.getById(episodeId);
     if (!episode) throw new HttpStatusError(404, `Episode "${episodeId}" not found`);
@@ -150,7 +152,7 @@ export class MediaGate {
     }
 
     const flowStatus = this.getFlowStatus();
-    if (flowStatus.mediaQueuePaused) {
+    if (!options?.preview && flowStatus.mediaQueuePaused) {
       throw new HttpStatusError(
         409,
         'Media queue is paused (Flow account out of credits). Switch account in browser and resume first.'
@@ -168,7 +170,13 @@ export class MediaGate {
     const keep = previous.filter(s =>
       (s.shotKey === 'cover' || shotControl(this.ctx, episodeId, s.shotKey).locked) &&
       !shots.some(next => next.shotKey === s.shotKey));
-    this.ctx.episodesRepo.saveShots(episode.id, [...shots, ...keep]);
+    if (new Set(shots.map(s => s.shotKey)).size !== shots.length) {
+      throw new BudgetError('شناسهٔ تکراری شات در درخواست وجود دارد.');
+    }
+    const rates = memory(this.ctx, brand.id);
+    const profile = withMemory(this.ctx, brand.id, brand.profile);
+    const candidates: Array<{ shot: Shot; resolvedPrompt: string; inputHash: string;
+      providerId: string; estimate: number; cap: number }> = [];
 
     // Compute sha256 of brand reference assets once
     const refSha256s: string[] = [];
@@ -188,22 +196,6 @@ export class MediaGate {
     const cachedShots: string[] = [];
 
     const forceSet = new Set(options?.forceShotKeys ?? []);
-    const existingActiveMediaJobs = this.ctx.jobsRepo
-      .list(episode.id)
-      .filter((j) => j.type === 'media_gen' && (j.status === 'queued' || j.status === 'running'));
-    const activeJobByShotKey = new Map<string, JobRow>();
-    for (const j of existingActiveMediaJobs) {
-      if (!j.payloadJson) continue;
-      try {
-        const p = JSON.parse(j.payloadJson) as { shot?: Shot };
-        if (p.shot?.shotKey && !activeJobByShotKey.has(p.shot.shotKey)) {
-          activeJobByShotKey.set(p.shot.shotKey, j);
-        }
-      } catch {
-        // ignore malformed payload
-      }
-    }
-
     for (const shot of shots) {
       if (options?.forceShotKeys?.length && !forceSet.has(shot.shotKey)) continue;
       if (shotControl(this.ctx, episodeId, shot.shotKey).locked) {
@@ -217,8 +209,8 @@ export class MediaGate {
       }
       const stylePrompt =
         shot.type === 'image'
-          ? brand.profile.media.coverStylePrompt
-          : brand.profile.media.videoStylePrompt;
+          ? profile.media.coverStylePrompt
+          : profile.media.videoStylePrompt;
       const resolvedPrompt = `${shot.prompt.trim()}, ${stylePrompt.trim()}`;
       const providerId =
         shot.type === 'image'
@@ -250,22 +242,41 @@ export class MediaGate {
       if (
         !forceSet.has(shot.shotKey) &&
         existing &&
-        existing.inputHash === inputHash &&
+        (existing.inputHash === inputHash || (existing.inputHash?.startsWith('upload-') &&
+          existing.mimeType.startsWith(shot.type + '/'))) &&
         this.ctx.storage.exists(existing.storageKey)
       ) {
         cachedShots.push(shot.shotKey);
         continue;
       }
 
-      const maxCredits = resolveEffectiveMaxCredits(shot, brand.profile);
-      const existingPending = !forceSet.has(shot.shotKey)
-        ? activeJobByShotKey.get(shot.shotKey)
-        : undefined;
-      if (existingPending && existingPending.inputHash === inputHash) {
-        createdJobs.push({ job: existingPending, shot, resolvedPrompt, maxCredits });
-        continue;
-      }
+      candidates.push({ shot, resolvedPrompt, inputHash, providerId,
+        estimate: estimateShot(shot, rates), cap: resolveEffectiveMaxCredits(shot, brand.profile) });
+    }
 
+    // Re-read after the async file checks. No await between deduplication and enqueue.
+    const active = this.ctx.jobsRepo.list(episodeId).filter(j => j.type === 'media_gen' &&
+      ['queued', 'running', 'needs_review'].includes(j.status));
+    const fresh = candidates.filter(item => {
+      const prior = active.find(j => JSON.parse(j.payloadJson || '{}').shot?.shotKey === item.shot.shotKey);
+      if (!prior) return true;
+      if (!options?.preview && (prior.inputHash !== item.inputHash || prior.status === 'needs_review')) {
+        throw new BudgetError('برای این شات یک درخواست باز وجود دارد.');
+      }
+      createdJobs.push({ job: prior, shot: item.shot, resolvedPrompt: item.resolvedPrompt,
+        maxCredits: JSON.parse(prior.payloadJson || '{}').maxCredits ?? item.cap });
+      return false;
+    });
+    const planned = fresh.map(({ shot, estimate }) => ({
+      shotKey: shot.shotKey, type: shot.type, credits: estimate,
+    }));
+    if (options?.preview) return { mode: flowStatus.mode, accountLabel: flowStatus.activeFlowAccountLabel,
+      cachedShots, createdJobs, planned };
+    const total = planned.reduce((sum, item) => sum + item.credits, 0);
+    const remaining = checkBudget(this.ctx, episodeId, total);
+    this.ctx.episodesRepo.saveShots(episode.id, [...shots, ...keep]);
+    for (const { shot, inputHash, resolvedPrompt, providerId, cap, estimate } of fresh) {
+      const maxCredits = remaining === null ? cap : Math.min(cap, estimate);
       const job = this.ctx.jobsRepo.createJob({
         episodeId: episode.id,
         type: 'media_gen',
@@ -276,6 +287,7 @@ export class MediaGate {
           shot,
           resolvedPrompt,
           maxCredits,
+          estimate,
           force: forceSet.has(shot.shotKey),
         },
       });
@@ -296,6 +308,7 @@ export class MediaGate {
       accountLabel: flowStatus.activeFlowAccountLabel,
       createdJobs,
       cachedShots,
+      planned,
     };
   }
 
@@ -338,6 +351,11 @@ export class MediaGate {
 
     const checkJob = () => {
       if (shotControl(this.ctx, job.episodeId, shotKey).locked) throw new HttpStatusError(409, 'Shot locked');
+      const budget = balance(this.ctx, job.episodeId, jobId);
+      if (budget.limit !== null && (input.creditsSpent === undefined ||
+          input.creditsSpent > budget.remaining! || input.creditsSpent > JSON.parse(job.payloadJson || '{}').maxCredits)) {
+        throw new BudgetError('اعتبار مصرفی را وارد کنید و سقف مجاز را رعایت کنید.');
+      }
       const current = this.ctx.jobsRepo.getById(jobId);
       if (!current || !['queued', 'needs_review'].includes(current.status)) {
         throw new HttpStatusError(409, 'Job is no longer awaiting media');
