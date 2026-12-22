@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { StudioDb } from '../db/client.js';
 import { jobs } from '../db/schema.js';
 
@@ -58,10 +58,15 @@ export class JobsRepository {
     return this.db.select().from(jobs).orderBy(desc(jobs.createdAt)).all();
   }
 
-  public markRunning(jobId: string): JobRow {
+  public listQueued(): JobRow[] {
+    return this.db.select().from(jobs).where(eq(jobs.status, 'queued'))
+      .orderBy(desc(jobs.priority), asc(jobs.createdAt)).all();
+  }
+
+  public markRunning(jobId: string): JobRow | null {
     const existing = this.getById(jobId);
     const now = new Date();
-    this.db
+    const result = this.db
       .update(jobs)
       .set({
         status: 'running',
@@ -69,9 +74,9 @@ export class JobsRepository {
         startedAt: now,
         updatedAt: now,
       })
-      .where(eq(jobs.id, jobId))
+      .where(and(eq(jobs.id, jobId), eq(jobs.status, 'queued')))
       .run();
-    return this.getById(jobId)!;
+    return result.changes ? this.getById(jobId) : null;
   }
 
   public updateProgress(jobId: string, progressPct: number): void {
@@ -81,7 +86,7 @@ export class JobsRepository {
         progressPct: Math.min(100, Math.max(0, Math.round(progressPct))),
         updatedAt: new Date(),
       })
-      .where(eq(jobs.id, jobId))
+      .where(and(eq(jobs.id, jobId), eq(jobs.status, 'running')))
       .run();
   }
 
@@ -96,7 +101,7 @@ export class JobsRepository {
         finishedAt: now,
         updatedAt: now,
       })
-      .where(eq(jobs.id, jobId))
+      .where(and(eq(jobs.id, jobId), inArray(jobs.status, ['running', 'queued', 'needs_review'])))
       .run();
     return this.getById(jobId)!;
   }
@@ -111,7 +116,7 @@ export class JobsRepository {
         finishedAt: now,
         updatedAt: now,
       })
-      .where(eq(jobs.id, jobId))
+      .where(and(eq(jobs.id, jobId), eq(jobs.status, 'running')))
       .run();
     return this.getById(jobId)!;
   }
@@ -127,7 +132,7 @@ export class JobsRepository {
         finishedAt: now,
         updatedAt: now,
       })
-      .where(eq(jobs.id, jobId))
+      .where(and(eq(jobs.id, jobId), inArray(jobs.status, ['queued', 'running', 'needs_review'])))
       .run();
     return this.getById(jobId);
   }
@@ -176,7 +181,7 @@ export class JobsRepository {
     if (externalJobId !== undefined) {
       patch.externalJobId = externalJobId;
     }
-    this.db.update(jobs).set(patch).where(eq(jobs.id, jobId)).run();
+    this.db.update(jobs).set(patch).where(and(eq(jobs.id, jobId), inArray(jobs.status, ['queued', 'running', 'needs_review']))).run();
     return this.getById(jobId)!;
   }
 

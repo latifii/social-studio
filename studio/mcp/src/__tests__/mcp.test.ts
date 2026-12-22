@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -119,7 +120,8 @@ describe('@studio/mcp', () => {
       const inboxDir = path.join(tmpDir, 'inbox');
       fs.mkdirSync(inboxDir, { recursive: true });
       const clipPath = path.join(inboxDir, 'shot-01.mp4');
-      fs.writeFileSync(clipPath, Buffer.from('mcp-clip-bytes'));
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=s=64x64:d=0.2', '-c:v', 'libx264', clipPath]);
 
       const reg = parseMcpText(
         (await mcpClient.callTool({

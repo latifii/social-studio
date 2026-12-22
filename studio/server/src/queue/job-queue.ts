@@ -48,6 +48,7 @@ import {
   SettingsRepository,
   StepsRepository,
 } from '../repositories/index.js';
+import { inspectMedia } from '../media/probe.js';
 import { buildEpisodePackage } from '../services/package.service.js';
 
 export interface StudioContext {
@@ -117,7 +118,9 @@ export class JobQueue {
   constructor(private readonly ctx: StudioContext) {}
 
   public recoverOnStartup() {
-    return this.ctx.jobsRepo.recoverInterruptedOnStartup();
+    const result = this.ctx.jobsRepo.recoverInterruptedOnStartup();
+    void this.pump();
+    return result;
   }
 
   public enqueue(params: {
@@ -137,6 +140,17 @@ export class JobQueue {
     return job;
   }
 
+  // The standalone CLI must never drain the server's pending queue.
+  public async runStandalone(params: { episodeId: string; type: JobType; force: boolean }) {
+    const job = this.ctx.jobsRepo.createJob({
+      episodeId: params.episodeId, type: params.type, payload: { force: params.force },
+    });
+    await this.runSingle(job);
+    const result = this.ctx.jobsRepo.getById(job.id);
+    if (result?.status !== 'done') throw new Error(result?.error || 'Job did not complete');
+    return result;
+  }
+
   public async enqueueAndWait(params: {
     episodeId: string;
     type: JobType;
@@ -150,8 +164,12 @@ export class JobQueue {
     return new Promise<JobRow>((resolve, reject) => {
       const current = this.ctx.jobsRepo.getById(jobId);
       if (current) {
-        if (current.status === 'done' || current.status === 'cancelled') {
+        if (current.status === 'done') {
           resolve(current);
+          return;
+        }
+        if (current.status === 'cancelled') {
+          reject(new Error('Job cancelled'));
           return;
         }
         if (current.status === 'failed' || current.status === 'needs_review') {
@@ -165,23 +183,28 @@ export class JobQueue {
   }
 
   public cancelJob(jobId: string): JobRow | null {
-    const cancelFn = this.activeCancels.get(jobId);
-    if (cancelFn) cancelFn();
     const row = this.ctx.jobsRepo.markCancelled(jobId);
+    if (!row || row.status !== 'cancelled') return row;
+    this.activeCancels.get(jobId)?.();
+    const step = stepForJobType(row.type as JobType);
+    const stillRunning = this.ctx.jobsRepo.list(row.episodeId)
+      .some(other => other.type === row.type && other.status === 'running');
+    const current = this.ctx.stepsRepo.listByEpisode(row.episodeId).find(s => s.step === step);
+    if (!stillRunning && current?.status === 'running') {
+      this.ctx.stepsRepo.markStep(row.episodeId, step, 'pending', null, 'Cancelled');
+      this.ctx.eventBus?.emit({ type: 'episode:updated', episodeId: row.episodeId, step });
+    }
+    this.ctx.eventBus?.emit({ type: 'job:updated', job: row });
     const waiter = this.waitResolvers.get(jobId);
     if (waiter && row) {
       this.waitResolvers.delete(jobId);
-      waiter.resolve(row);
+      waiter.reject(new Error('Job cancelled'));
     }
     return row;
   }
 
   public async pump(): Promise<void> {
-    const queued = this.ctx.jobsRepo
-      .list()
-      .filter((j) => j.status === 'queued')
-      .sort((a, b) => b.priority - a.priority || a.createdAt.getTime() - b.createdAt.getTime());
-
+    const queued = this.ctx.jobsRepo.listQueued();
     const mediaQueuePaused = this.ctx.settingsRepo.get<boolean>('mediaQueuePaused', false);
     const flowConfigured = Boolean(
       this.ctx.flowMcpManager?.isConfigured() || process.env.FLOW_MCP_COMMAND?.trim()
@@ -212,12 +235,16 @@ export class JobQueue {
     const force = Boolean(payload.force);
 
     const runningRow = this.ctx.jobsRepo.markRunning(job.id);
+    if (!runningRow) return;
     this.ctx.eventBus?.emit({ type: 'job:updated', job: runningRow });
     this.ctx.stepsRepo.markStep(job.episodeId, step, 'running', null, null);
     this.ctx.eventBus?.emit({ type: 'episode:updated', episodeId: job.episodeId, step });
 
     try {
       const resultHash = await this.executeJob(job, force);
+      this.assertRunning(job.id);
+      const doneRow = this.ctx.jobsRepo.markDone(job.id);
+      if (doneRow.status !== 'done') return;
       if (type === 'media_gen') {
         const episode = this.ctx.episodesRepo.getById(job.episodeId);
         const shots: Shot[] = episode?.shotsJson ? JSON.parse(episode.shotsJson) : [];
@@ -231,7 +258,6 @@ export class JobQueue {
       } else {
         this.ctx.stepsRepo.markStep(job.episodeId, step, 'done', resultHash, null);
       }
-      const doneRow = this.ctx.jobsRepo.markDone(job.id);
       this.ctx.eventBus?.emit({ type: 'job:updated', job: doneRow });
       this.ctx.eventBus?.emit({ type: 'episode:updated', episodeId: job.episodeId, step });
       const waiter = this.waitResolvers.get(job.id);
@@ -242,7 +268,12 @@ export class JobQueue {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const latest = this.ctx.jobsRepo.getById(job.id);
-      if (latest?.status === 'cancelled') return;
+      if (latest?.status === 'cancelled') {
+        const waiter = this.waitResolvers.get(job.id);
+        this.waitResolvers.delete(job.id);
+        waiter?.reject(new Error('Job cancelled'));
+        return;
+      }
 
       if (type === 'media_gen' && err instanceof FlowAuthOrCreditError) {
         this.ctx.jobsRepo.updateExternalJobId(job.id, null);
@@ -307,6 +338,10 @@ export class JobQueue {
     }
   }
 
+  private assertRunning(id: string) {
+    if (this.ctx.jobsRepo.getById(id)?.status !== 'running') throw new Error('Job cancelled');
+  }
+
   private async executeJob(job: JobRow, force: boolean): Promise<string> {
     const episode = this.ctx.episodesRepo.getById(job.episodeId);
     if (!episode) throw new Error(`Episode "${job.episodeId}" not found`);
@@ -365,6 +400,7 @@ export class JobQueue {
       });
 
       const m4aMeta = await this.ctx.storage.stat(m4aKey);
+      this.assertRunning(job.id);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'audio',
@@ -423,10 +459,12 @@ export class JobQueue {
         scriptText: script.segments.map((s) => s.text).join('\n'),
         segmentCount: script.segments.length,
       });
+      this.assertRunning(job.id);
       const aligned = alignTranscriptToScript(script.segments, tr.segments, tr.durationMs);
 
       const tsKey = `${epBaseKey}/audio/timestamps.json`;
       const meta = await this.ctx.storage.putText(tsKey, JSON.stringify(aligned, null, 2));
+      this.assertRunning(job.id);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'timestamps',
@@ -467,6 +505,7 @@ export class JobQueue {
 
       const outKey = `${epBaseKey}/out/cover.png`;
       const outPath = this.ctx.storage.resolveKey(outKey);
+      this.assertRunning(job.id);
       const handle = spawnRenderWorker(
         {
           type: 'render_cover',
@@ -491,6 +530,7 @@ export class JobQueue {
       this.activeCancels.set(job.id, handle.cancel);
       const renderRes = await handle.promise;
 
+      this.assertRunning(job.id);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'cover',
@@ -569,6 +609,7 @@ export class JobQueue {
 
       const outKey = `${epBaseKey}/out/final.mp4`;
       const outPath = this.ctx.storage.resolveKey(outKey);
+      this.assertRunning(job.id);
       const handle = spawnRenderWorker(
         {
           type: 'render_video',
@@ -589,6 +630,7 @@ export class JobQueue {
       this.activeCancels.set(job.id, handle.cancel);
       const renderRes = await handle.promise;
 
+      this.assertRunning(job.id);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'video',
@@ -654,6 +696,7 @@ export class JobQueue {
       };
 
       const provider = await this.ctx.flowMcpManager.getProvider();
+      this.assertRunning(job.id);
       const abortController = new AbortController();
       this.activeCancels.set(job.id, () => abortController.abort());
 
@@ -712,16 +755,10 @@ export class JobQueue {
       const finalName = asciiBase.includes('.') ? asciiBase : `${shot.shotKey}${fallbackExt}`;
       const storageKey = `${epBaseKey}/assets/${shot.shotKey}/${finalName}`;
 
+      const durationMs = await inspectMedia(localFilePath, mimeType, shot.type);
+      this.assertRunning(job.id);
       const meta = await this.ctx.storage.copyFromPath(storageKey, localFilePath);
-      let durationMs: number | null = null;
-      if (mimeType.startsWith('video/')) {
-        try {
-          durationMs = await probeAudioDurationMs(this.ctx.storage.resolveKey(meta.storageKey));
-        } catch {
-          durationMs = null;
-        }
-      }
-
+      this.assertRunning(job.id);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'assets',

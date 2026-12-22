@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -171,6 +172,12 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       fs.mkdirSync(inboxDir, { recursive: true });
       const inboxClip = path.join(inboxDir, 'clip-01.mp4');
       fs.writeFileSync(inboxClip, Buffer.from('fake-mp4-bytes-for-storage-test'));
+      const invalid = await fetch(`${baseUrl}/api/jobs/${job1Id}/register-media`, {
+        method: 'POST', headers: authHeaders, body: JSON.stringify({ filePath: inboxClip }),
+      });
+      expect(invalid.status).toBe(400);
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=s=64x64:d=0.2', '-c:v', 'libx264', inboxClip]);
 
       const okImport = await fetch(`${baseUrl}/api/jobs/${job1Id}/register-media`, {
         method: 'POST',
@@ -198,7 +205,7 @@ describe('@studio/server Express API, security, and MediaGate', () => {
         { headers: { Range: 'bytes=0-3' } }
       );
       expect(okRange.status).toBe(206);
-      expect(await okRange.text()).toBe('fake');
+      expect(Buffer.from(await okRange.arrayBuffer())).toEqual(fs.readFileSync(inboxClip).subarray(0, 4));
 
       // 11. Out-of-credits report pauses queue -> account-switched resumes it
       const pauseRes = await fetch(`${baseUrl}/api/jobs/${job2Id}/report-review`, {

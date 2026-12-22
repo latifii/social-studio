@@ -209,10 +209,10 @@ async function main() {
 
     if (cmd === 'run') {
       const [, jobType, episodeId] = positional;
-      if (!jobType || !episodeId) {
+      if (!['tts', 'align', 'render_cover', 'render_video', 'package'].includes(jobType) || !episodeId) {
         throw new Error('Usage: run <tts|align|render_cover|render_video|package> <episodeId> [--force]');
       }
-      const doneJob = await queue.enqueueAndWait({
+      const doneJob = await queue.runStandalone({
         episodeId,
         type: jobType as JobType,
         force: Boolean(flags.force),

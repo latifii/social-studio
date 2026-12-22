@@ -176,14 +176,15 @@ describe('Phase 3: 8-brand scale, FFmpeg QA, Export ZIP, Manual Publish, Cost Re
       const pkg2 = (await pkgRes2.json()) as { cached: boolean };
       expect(pkg2.cached).toBe(true);
 
-      // Extract ZIP using PowerShell / .NET ZipFile to guarantee OS-level ZIP validity
+      // Verify ZIP with an independent reader (Windows ships bsdtar).
       const zipAbs = runtime.ctx.storage.resolveKey(pkg1.zipStorageKey);
       const extractDir = path.join(tmpDir, 'extracted');
-      await execFileAsync('powershell.exe', [
-        '-NoProfile',
-        '-Command',
-        `Expand-Archive -LiteralPath '${zipAbs}' -DestinationPath '${extractDir}' -Force`,
-      ]);
+      fs.mkdirSync(extractDir);
+      if (process.platform === 'win32') {
+        await execFileAsync('tar.exe', ['-xf', zipAbs, '-C', extractDir]);
+      } else {
+        await execFileAsync('unzip', ['-q', zipAbs, '-d', extractDir]);
+      }
       expect(fs.existsSync(path.join(extractDir, 'final.mp4'))).toBe(true);
       expect(fs.existsSync(path.join(extractDir, 'cover.png'))).toBe(true);
       const captionContent = fs.readFileSync(path.join(extractDir, 'caption.txt'), 'utf8');
@@ -250,5 +251,5 @@ describe('Phase 3: 8-brand scale, FFmpeg QA, Export ZIP, Manual Publish, Cost Re
       await started.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 90_000);
 });

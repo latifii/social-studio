@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,17 +70,50 @@ describe('@studio/server', () => {
       const currentCover = rt.ctx.artifactsRepo.getCurrent(ep.id, 'cover');
       expect(currentCover?.id).toBe(art2.id);
 
+      // Cancellation wins even if a worker returns late.
+      const cancelled = rt.ctx.jobsRepo.createJob({ episodeId: ep.id, type: 'tts' });
+      expect(rt.ctx.jobsRepo.markRunning(cancelled.id)?.status).toBe('running');
+      expect(rt.ctx.jobsRepo.markRunning(cancelled.id)).toBeNull();
+      rt.ctx.stepsRepo.markStep(ep.id, 'audio', 'running', null);
+      rt.queue.cancelJob(cancelled.id);
+      expect(rt.ctx.jobsRepo.markDone(cancelled.id).status).toBe('cancelled');
+      expect(rt.ctx.jobsRepo.markFailed(cancelled.id, 'late').status).toBe('cancelled');
+      expect(rt.ctx.stepsRepo.listByEpisode(ep.id).find(s => s.step === 'audio')?.status).toBe('pending');
+
+      // Simulate a provider returning successfully after the user cancelled.
+      let finish!: (hash: string) => void;
+      const deferred = new Promise<string>(resolve => { finish = resolve; });
+      const execute = vi.spyOn(rt.queue as unknown as { executeJob(): Promise<string> }, 'executeJob')
+        .mockReturnValueOnce(deferred);
+      const late = rt.queue.enqueue({ episodeId: ep.id, type: 'align' });
+      const waiting = rt.queue.waitForJob(late.id);
+      rt.queue.cancelJob(late.id);
+      finish('late-hash');
+      await expect(waiting).rejects.toThrow('cancelled');
+      await new Promise(resolve => setImmediate(resolve));
+      execute.mockRestore();
+      expect(rt.ctx.jobsRepo.getById(late.id)?.status).toBe('cancelled');
+      expect(rt.ctx.stepsRepo.listByEpisode(ep.id).find(s => s.step === 'timestamps')?.status).toBe('pending');
+
       // Restart recovery behavior
       const jRender = rt.ctx.jobsRepo.createJob({ episodeId: ep.id, type: 'render_cover' });
       rt.ctx.jobsRepo.markRunning(jRender.id);
       const jMedia = rt.ctx.jobsRepo.createJob({ episodeId: ep.id, type: 'media_gen' });
       rt.ctx.jobsRepo.markRunning(jMedia.id);
 
+      const reader = createStudioRuntime(rt.paths);
+      await reader.close();
+      expect(rt.ctx.jobsRepo.getById(jRender.id)?.status).toBe('running');
+      expect(rt.ctx.jobsRepo.getById(jMedia.id)?.status).toBe('running');
       const rec = rt.ctx.jobsRepo.recoverInterruptedOnStartup();
       expect(rec.requeued).toBe(1);
       expect(rec.needsReview).toBe(1);
       expect(rt.ctx.jobsRepo.getById(jRender.id)?.status).toBe('queued');
       expect(rt.ctx.jobsRepo.getById(jMedia.id)?.status).toBe('needs_review');
+      const urgent = rt.ctx.jobsRepo.createJob({ episodeId: ep.id, type: 'align', priority: 2 });
+      await expect(rt.queue.runStandalone({ episodeId: ep.id, type: 'tts', force: false }))
+        .rejects.toThrow('Cannot run TTS without a saved script');
+      expect(rt.ctx.jobsRepo.listQueued().map(j => j.id)).toEqual([urgent.id, jRender.id]);
     } finally {
       await rt.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

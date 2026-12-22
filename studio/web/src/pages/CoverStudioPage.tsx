@@ -58,9 +58,13 @@ export const CoverStudioPage: React.FC<{
     })();
   }, [selectedBrandSlug, initialEpisodeId]);
 
+  const currentEpisode = React.useRef('');
+  const [renderJob, setRenderJob] = useState<{ episode: string; id: string } | null>(null);
+
   async function refreshEpisode(id: string) {
     if (!id) return;
     const d = await studioApi.getEpisode(id);
+    if (currentEpisode.current !== id) return;
     setDetail(d);
     if (d.episode.coverProps) {
       setCoverDraft(d.episode.coverProps);
@@ -80,7 +84,12 @@ export const CoverStudioPage: React.FC<{
   }
 
   useEffect(() => {
+    currentEpisode.current = selectedEpisodeId;
+    setStatusMsg(null);
+    setRenderPct(null);
+    setRenderJob(null);
     if (selectedEpisodeId) void refreshEpisode(selectedEpisodeId);
+    return () => { currentEpisode.current = ''; };
   }, [selectedEpisodeId]);
 
   async function handleSaveProps() {
@@ -93,39 +102,60 @@ export const CoverStudioPage: React.FC<{
         .filter(Boolean),
     };
     await studioApi.saveCoverProps(selectedEpisodeId, payload);
+    if (currentEpisode.current !== selectedEpisodeId) return;
     setStatusMsg('تنظیمات کاور ذخیره شد.');
     await refreshEpisode(selectedEpisodeId);
   }
 
   async function handleRenderCover() {
     if (!selectedEpisodeId) return;
-    await handleSaveProps();
-    setRenderPct(5);
-    setStatusMsg('رندر کاور در صف قرار گرفت...');
-    const { job } = await studioApi.enqueueJob(selectedEpisodeId, 'render_cover', true);
-
-    const timer = setInterval(async () => {
-      try {
-        const epData = await studioApi.getEpisode(selectedEpisodeId);
-        const currentJob = epData.jobs.find((j) => j.id === job.id);
-        if (currentJob) {
-          setRenderPct(currentJob.progressPct);
-          if (currentJob.status === 'done') {
-            clearInterval(timer);
-            setRenderPct(null);
-            setStatusMsg('کاور با موفقیت رندر شد!');
-            setDetail(epData);
-          } else if (currentJob.status === 'failed') {
-            clearInterval(timer);
-            setRenderPct(null);
-            setStatusMsg(`خطا در رندر: ${currentJob.error}`);
-          }
-        }
-      } catch {
-        clearInterval(timer);
-      }
-    }, 1000);
+    setRenderPct(0);
+    try {
+      await handleSaveProps();
+      if (currentEpisode.current !== selectedEpisodeId) return;
+      const { job } = await studioApi.enqueueJob(selectedEpisodeId, 'render_cover', true);
+      if (currentEpisode.current !== selectedEpisodeId) return;
+      setStatusMsg('رندر کاور در صف قرار گرفت...');
+      setRenderJob({ episode: selectedEpisodeId, id: job.id });
+    } catch (error) {
+      if (currentEpisode.current !== selectedEpisodeId) return;
+      setRenderPct(null);
+      setStatusMsg(String(error));
+    }
   }
+
+  useEffect(() => {
+    if (!renderJob || renderJob.episode !== selectedEpisodeId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const data = await studioApi.getEpisode(renderJob.episode);
+        if (stopped) return;
+        const job = data.jobs.find(j => j.id === renderJob.id);
+        if (!job) throw new Error('رندر یافت نشد.');
+        if (job.status === 'queued' || job.status === 'running') {
+          setRenderPct(job.progressPct);
+          timer = setTimeout(poll, 1000);
+          return;
+        }
+        setDetail(data);
+        setStatusMsg(job.status === 'done' ? 'کاور با موفقیت رندر شد!'
+          : job.status === 'cancelled' ? 'رندر لغو شد.'
+          : job.error || 'رندر نیاز به بررسی دارد.');
+      } catch (error) {
+        if (stopped) return;
+        setStatusMsg(String(error));
+      }
+      setRenderPct(null);
+      setRenderJob(null);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [renderJob, selectedEpisodeId]);
 
   async function handleUploadRawCover(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];

@@ -5,7 +5,7 @@ import {
   computeAssetInputHash,
   resolveEffectiveMaxCredits,
 } from '@studio/schema';
-import { probeAudioDurationMs } from '@studio/providers';
+import { inspectMedia } from './probe.js';
 import { StudioContext } from '../queue/job-queue.js';
 import { JobRow } from '../repositories/jobs.repo.js';
 import { assertAllowedMediaImportPath, getAllowedMediaImportDirs } from '../security.js';
@@ -318,15 +318,20 @@ export class MediaGate {
     const asciiBase = path.basename(realFile).replace(/[^a-zA-Z0-9._-]/g, '-');
     const storageKey = `brands/${brand.slug}/episodes/${episode.slug}/assets/${shotKey}/${asciiBase}`;
 
-    const meta = await this.ctx.storage.copyFromPath(storageKey, realFile);
-    let durationMs: number | null = null;
-    if (mimeType.startsWith('video/')) {
-      try {
-        durationMs = await probeAudioDurationMs(this.ctx.storage.resolveKey(meta.storageKey));
-      } catch {
-        durationMs = null;
+    const checkJob = () => {
+      const current = this.ctx.jobsRepo.getById(jobId);
+      if (!current || !['queued', 'needs_review'].includes(current.status)) {
+        throw new HttpStatusError(409, 'Job is no longer awaiting media');
       }
-    }
+    };
+    checkJob();
+    const expected = payload.shot?.type ?? (mimeType.startsWith('video/') ? 'video' : 'image');
+    const durationMs = await inspectMedia(realFile, mimeType, expected).catch(() => {
+      throw new HttpStatusError(400, 'Invalid media or unexpected file type');
+    });
+    checkJob();
+    const meta = await this.ctx.storage.copyFromPath(storageKey, realFile);
+    checkJob();
 
     const artifact = this.ctx.artifactsRepo.registerArtifact({
       episodeId: episode.id,

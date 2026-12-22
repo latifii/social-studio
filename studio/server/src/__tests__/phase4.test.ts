@@ -341,6 +341,14 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       });
       expect(uploadAudioRes.status).toBe(201);
 
+      const waitForStage = async () => {
+        const start = Date.now();
+        await runtime.pipeline.waitForRun(epId);
+        const state = runtime.ctx.episodesRepo.parsePipelineState(runtime.ctx.episodesRepo.getById(epId)!);
+        console.info('Pipeline stage', state.stage, Date.now() - start, 'ms');
+        return state;
+      };
+
       // 6. Gate 2 Approve -> Pipeline starts automatically, generates shot-01, pauses on shot-02 out-of-credits!
       const gate2Res = await fetch(`${baseUrl}/api/episodes/${epId}/audio/approve`, {
         method: 'POST',
@@ -349,7 +357,7 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       });
       expect(gate2Res.status).toBe(200);
 
-      await runtime.pipeline.waitForRun(epId);
+      await waitForStage();
 
       const pausedDetail = await (
         await fetch(`${baseUrl}/api/episodes/${epId}`, {
@@ -382,7 +390,7 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
         headers: authHeaders,
       });
       expect(resumeRes.status).toBe(202);
-      await runtime.pipeline.waitForRun(epId);
+      await waitForStage();
 
       const doneDetail = await (
         await fetch(`${baseUrl}/api/episodes/${epId}`, {
@@ -412,7 +420,7 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
         headers: authHeaders,
       });
       expect(regenRes.status).toBe(202);
-      await runtime.pipeline.waitForRun(epId);
+      expect((await waitForStage()).stage).toBe('done');
 
       const callsAfterRegen = JSON.parse(fs.readFileSync(mockStateFile, 'utf8')).calls;
       expect(callsAfterRegen.length - callsBeforeRegen).toBe(1);
@@ -424,5 +432,5 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
       await started.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 420_000); // Two full Remotion renders on CPU, including a cold bundle.
 });

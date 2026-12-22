@@ -105,6 +105,9 @@ export async function buildEpisodePackage(
   ]);
 
   const zipMeta = await ctx.storage.putBuffer(zipStorageKey, zipBuf);
+  if (options.jobId && ctx.jobsRepo.getById(options.jobId)?.status !== 'running') {
+    throw new Error('Package job cancelled');
+  }
   ctx.artifactsRepo.registerArtifact({
     episodeId: episode.id,
     step: 'package',

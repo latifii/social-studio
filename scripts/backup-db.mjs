@@ -18,7 +18,15 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
 const dataDir = path.resolve(repoRoot, process.env.DATA_DIR || 'data');
 const dbPath = path.join(dataDir, 'studio.db');
 const backupRoot = path.resolve(repoRoot, getArg('--dest', process.env.BACKUP_DIR || 'backups'));
-const retainCount = Number(getArg('--retain', '7')) || 7;
+const retainCount = Number(getArg('--retain', hasFlag('--retain') ? '' : '7'));
+if (!Number.isSafeInteger(retainCount) || retainCount < 1) {
+  throw new Error('--retain must be a positive integer');
+}
+const brandsSrc = path.join(dataDir, 'brands');
+const relative = path.relative(brandsSrc, backupRoot);
+if (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)) {
+  throw new Error('Backup destination cannot be inside brands');
+}
 const verifyRestore = hasFlag('--verify-restore');
 
 if (!fs.existsSync(dbPath)) {
@@ -28,7 +36,8 @@ if (!fs.existsSync(dbPath)) {
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const targetDir = path.join(backupRoot, stamp);
-fs.mkdirSync(targetDir, { recursive: true });
+fs.mkdirSync(backupRoot, { recursive: true });
+fs.mkdirSync(targetDir);
 
 const backupDbPath = path.join(targetDir, 'studio.db');
 const db = new Database(dbPath, { readonly: true });
@@ -40,23 +49,23 @@ try {
   db.close();
 }
 
-const brandsSrc = path.join(dataDir, 'brands');
 if (fs.existsSync(brandsSrc)) {
   fs.cpSync(brandsSrc, path.join(targetDir, 'brands'), { recursive: true });
 }
 
-// Keep only the newest `retainCount` backup folders
-const folders = fs
-  .readdirSync(backupRoot, { withFileTypes: true })
-  .filter((d) => d.isDirectory())
-  .map((d) => d.name)
-  .sort();
-
-while (folders.length > retainCount) {
-  const oldest = folders.shift();
-  if (oldest) {
-    fs.rmSync(path.join(backupRoot, oldest), { recursive: true, force: true });
+// A backup is eligible for rotation only after its database passes validation.
+const snapshot = new Database(backupDbPath, { readonly: true });
+try {
+  if (snapshot.pragma('integrity_check', { simple: true }) !== 'ok') {
+    throw new Error('Backup integrity check failed');
   }
+  for (const { storage_key } of snapshot.prepare('SELECT storage_key FROM artifacts WHERE is_current = 1').iterate()) {
+    if (storage_key.startsWith('brands/') && !fs.existsSync(path.join(targetDir, storage_key))) {
+      throw new Error('Missing current artifact in backup: ' + storage_key);
+    }
+  }
+} finally {
+  snapshot.close();
 }
 
 let restoreCheck = null;
@@ -85,12 +94,31 @@ if (verifyRestore) {
   }
 }
 
+const format = 'create-social-backup-v1';
+fs.writeFileSync(path.join(targetDir, 'manifest.json'), JSON.stringify({ format, stamp }));
+const folders = fs.readdirSync(backupRoot, { withFileTypes: true })
+  .filter(d => d.isDirectory() && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/.test(d.name))
+  .map(d => d.name)
+  .filter(name => {
+    try {
+      const dir = path.join(backupRoot, name);
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+      return manifest.format === format && manifest.stamp === name &&
+        fs.lstatSync(path.join(dir, 'studio.db')).isFile();
+    } catch {
+      return false;
+    }
+  }).sort();
+for (const name of folders.filter(name => name !== stamp).slice(0, Math.max(0, folders.length - retainCount))) {
+  fs.rmSync(path.join(backupRoot, name), { recursive: true });
+}
+
 console.log(
   JSON.stringify(
     {
       ok: true,
       backupDir: targetDir,
-      retainedCount: folders.length,
+      retainedCount: Math.min(folders.length, retainCount),
       restoreCheck,
     },
     null,

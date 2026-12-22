@@ -47,6 +47,7 @@ export async function startStudioServer(options: {
   });
 
   writeSessionFile(runtime.paths.dataDir, session);
+  runtime.queue.recoverOnStartup();
 
   const close = async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));

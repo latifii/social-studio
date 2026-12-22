@@ -67,7 +67,6 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
   };
 
   const queue = new JobQueue(ctx);
-  queue.recoverOnStartup();
   const mediaGate = new MediaGate(ctx);
   const pipeline = new PipelineService(ctx, queue, mediaGate);
 
