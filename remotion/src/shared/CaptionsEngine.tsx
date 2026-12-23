@@ -1,6 +1,7 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { CaptionWord } from '@studio/schema';
+import type { CaptionWord } from '@studio/schema';
+import { REEL_LIMITS, captionGroups } from '@studio/schema/quality';
 import { getFontFamily } from './fonts';
 
 export interface CaptionsEngineProps {
@@ -30,23 +31,11 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
   const { fps } = useVideoConfig();
   const currentMs = (frame / fps) * 1000;
 
-  if (captions.length === 0) return null;
-
-  // Group words into chunks of up to 5 words within the same segmentId
-  const chunks: CaptionWord[][] = [];
-  for (const word of captions) {
-    const last = chunks[chunks.length - 1];
-    if (last && last[0].segmentId === word.segmentId && last.length < 5) {
-      last.push(word);
-    } else {
-      chunks.push([word]);
-    }
-  }
-
-  const activeChunk = chunks.find((chunk) => {
-    const start = chunk[0].startMs;
+  const chunks = React.useMemo(() => captionGroups(captions), [captions]);
+  const activeChunk = chunks.find((chunk, index) => {
     const end = chunk[chunk.length - 1].endMs;
-    return currentMs >= start && currentMs <= end + 120;
+    return currentMs >= chunk[0].startMs &&
+      currentMs < Math.min(end + 120, chunks[index + 1]?.[0].startMs ?? Infinity);
   });
 
   if (!activeChunk) return null;
@@ -61,10 +50,10 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
 
   const posStyle: React.CSSProperties =
     position === 'upper-third'
-      ? { top: 280 }
+      ? { top: REEL_LIMITS.top + 24 }
       : position === 'center'
         ? { top: '46%' }
-        : { bottom: 250 };
+        : { bottom: 1920 - REEL_LIMITS.bottom + 24 };
 
   const containerStyle: React.CSSProperties =
     styleType === 'minimal'
@@ -94,8 +83,8 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
     <div
       style={{
         position: 'absolute',
-        left: 60,
-        right: 60,
+        left: REEL_LIMITS.inset,
+        right: REEL_LIMITS.inset,
         ...posStyle,
         display: 'flex',
         justifyContent: 'center',
@@ -106,6 +95,8 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
       <div
         style={{
           ...containerStyle,
+          boxSizing: 'border-box',
+          overflowWrap: 'anywhere',
           maxWidth: 900,
           direction: 'rtl',
           textAlign: 'center',
@@ -123,10 +114,11 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
           const highlightHex = w.emphasis ? accentColor : secondaryAccent;
 
           return (
-            <span
+            <span data-caption=""
               key={`${w.segmentId}-${idx}-${w.startMs}`}
               style={{
                 display: 'inline-block',
+                maxWidth: '100%',
                 marginLeft: 10,
                 color: isCurrent
                   ? highlightHex

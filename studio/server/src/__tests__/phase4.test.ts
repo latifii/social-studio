@@ -418,10 +418,17 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
           headers: { Authorization: `Bearer ${session.token}` },
         })
       ).json() as {
+        qaReport: { checks: { id: string; status: string; details: string }[] };
         episode: { pipelineState: { stage: string; active: boolean } };
         artifacts: Array<{ step: string; shotKey: string | null }>;
       };
-      expect(doneDetail.episode.pipelineState.stage).toBe('done');
+      expect(doneDetail.episode.pipelineState.stage, JSON.stringify([doneDetail.episode.pipelineState, doneDetail.qaReport?.checks])).toBe('done');
+      for (const id of ['reels_safe_zone', 'cover_safe_zone', 'av_sync', 'black_frames', 'subtitle_timing']) {
+        const check = doneDetail.qaReport.checks.find(c => c.id === id);
+        expect(check).toBeDefined();
+        expect(check?.details, id).not.toContain('دادهٔ چیدمان موجود نیست');
+        expect(check?.status).not.toBe('fail');
+      }
       expect(doneDetail.episode.pipelineState.active).toBe(false);
       expect(doneDetail.artifacts.some((a) => a.step === 'assets' && a.shotKey === 'shot-01')).toBe(true);
       expect(doneDetail.artifacts.some((a) => a.step === 'assets' && a.shotKey === 'shot-02')).toBe(true);

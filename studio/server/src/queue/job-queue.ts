@@ -532,6 +532,7 @@ export class JobQueue {
       const renderRes = await handle.promise;
 
       this.assertRunning(job.id);
+      this.ctx.settingsRepo.set('layout:' + job.id, renderRes.layout);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'cover',
@@ -632,6 +633,7 @@ export class JobQueue {
       const renderRes = await handle.promise;
 
       this.assertRunning(job.id);
+      this.ctx.settingsRepo.set('layout:' + job.id, renderRes.layout);
       this.ctx.artifactsRepo.registerArtifact({
         episodeId: episode.id,
         step: 'video',

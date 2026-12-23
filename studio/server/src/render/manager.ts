@@ -1,3 +1,4 @@
+import type { LayoutAudit } from '@studio/schema';
 import { ChildProcess, fork } from 'node:child_process';
 import path from 'node:path';
 import type { RenderWorkerRequest, RenderWorkerResponse } from './worker.js';
@@ -8,6 +9,7 @@ export interface RenderResult {
   sizeBytes: number;
   sha256: string;
   durationMs: number | null;
+  layout: LayoutAudit;
 }
 
 export interface RunningRenderHandle {
@@ -47,6 +49,7 @@ export function spawnRenderWorker(
           sizeBytes: msg.sizeBytes,
           sha256: msg.sha256,
           durationMs: msg.durationMs,
+          layout: msg.layout,
         });
       } else if (msg.type === 'error') {
         settled = true;

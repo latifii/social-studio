@@ -160,6 +160,9 @@ export const WizardStep4Pipeline: React.FC<{
   const stale = (step: string) => detail.steps.some(s => s.step === step && s.status === 'stale');
   const renderedVideo = !stale('video') && detail.artifacts.find((a) => a.step === 'video');
   const renderedCover = !stale('cover') && detail.artifacts.find((a) => a.step === 'cover');
+  const failedChecks = qaReport?.checks.filter(c => c.status === 'fail').length ?? 0;
+  const warnings = qaReport?.checks.filter(c => c.status === 'warn').length ?? 0;
+  const canDownload = !!qaReport && !failedChecks && !pipelineState.active && !qaBusy && !pkgBusy;
   const packageArt = detail.artifacts.find((a) => a.step === 'package');
   const activeJobs = detail.jobs.filter((j) => j.status === 'queued' || j.status === 'running');
   const hasPartialProgress =
@@ -586,7 +589,7 @@ export const WizardStep4Pipeline: React.FC<{
             <button
               type="button"
               onClick={onRunQa}
-              disabled={qaBusy}
+              disabled={qaBusy || pipelineState.active || pkgBusy}
               className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
             >
               {qaBusy ? 'در حال بررسی...' : 'اجرای بررسی QA'}
@@ -594,7 +597,23 @@ export const WizardStep4Pipeline: React.FC<{
           </div>
           {qaReport ? (
             <div className="space-y-2">
-              {qaReport.checks.map((chk) => (
+              <div role="status" className={failedChecks
+                ? 'rounded-xl border border-rose-800 bg-rose-950/60 p-3 text-sm text-rose-200'
+                : 'rounded-xl border border-slate-700 bg-slate-800 p-3 text-sm text-slate-100'}>
+                <div className="flex flex-wrap justify-between gap-2 font-bold">
+                  <span>{failedChecks ? 'ساخت ZIP متوقف شد' : 'کنترل‌های الزامی تأیید شدند'}</span>
+                  <span>{failedChecks.toLocaleString('fa-IR')} خطا · {warnings.toLocaleString('fa-IR')} هشدار</span>
+                </div>
+                <p className="mt-1 text-xs leading-6">
+                  {new Date(qaReport.checkedAt).toLocaleString('fa-IR')} · {failedChecks
+                    ? 'خطاها را برطرف و بررسی کیفیت را تکرار کنید.'
+                    : 'هشدارها مانع ساخت بسته نیستند. موارد مشخص‌شده را در پیش‌نمایش ببینید.'}
+                </p>
+              </div>
+              {[...qaReport.checks].sort((a,b) => {
+                const rank = { fail: 0, warn: 1, pass: 2 };
+                return rank[a.status] - rank[b.status];
+              }).map((chk) => (
                 <div
                   key={chk.id}
                   className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs"
@@ -619,7 +638,7 @@ export const WizardStep4Pipeline: React.FC<{
             </div>
           ) : (
             <p className="text-xs text-slate-400">
-              برای مشاهدهٔ جزئیات رزولوشن، بلندی صدا (`-14 LUFS`) و بررسی کپشن، دکمهٔ بالا را بزنید.
+              بررسی شامل فریم سیاه، صدای نهایی، زمان‌بندی، خوانایی زیرنویس و محدودهٔ امن متن است. پیش از ساخت ZIP این بررسی خودکار اجرا می‌شود.
             </p>
           )}
         </div>
@@ -642,7 +661,7 @@ export const WizardStep4Pipeline: React.FC<{
               <button
                 type="button"
                 onClick={onBuildPackage}
-                disabled={pkgBusy || !renderedVideo || !renderedCover}
+                disabled={pkgBusy || qaBusy || pipelineState.active || !!failedChecks || !renderedVideo || !renderedCover}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
               >
                 <Package className="h-3.5 w-3.5" />
@@ -652,9 +671,9 @@ export const WizardStep4Pipeline: React.FC<{
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs">
-            {!stale('package') && (pkgResult?.zipUrl || packageArt?.url) && (
+            {canDownload && !stale('package') && packageArt?.url && (
               <a
-                href={pkgResult?.zipUrl ?? `${packageArt?.url}?download=1`}
+                href={`${packageArt.url}?download=1`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700/80 px-3 py-1.5 font-semibold text-white hover:bg-emerald-600"
               >
                 <Download className="h-3.5 w-3.5" />

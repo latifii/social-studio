@@ -6,3 +6,4 @@ export * from './shot.js';
 export * from './render-props.js';
 export * from './publish.js';
 export * from './character.js';
+export * from './quality.js';

@@ -21,6 +21,7 @@ import {
   pickContrastText,
 } from '../shared/MotionScenes';
 import { ProgressBar } from '../shared/ProgressBar';
+import { TextAudit } from '../shared/TextAudit';
 import { SafeZoneGuides } from '../shared/SafeZoneGuides';
 
 void loadLocalFonts();
@@ -309,6 +310,7 @@ export const ListicleReel: React.FC<VideoProps> = (props) => {
 
       <ProgressBar color={accentPrimary} />
 
+      <TextAudit />
       {props.showSafeZoneGuides && <SafeZoneGuides mode="reels" />}
     </AbsoluteFill>
   );

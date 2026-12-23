@@ -17,6 +17,7 @@ import {
   SceneTransitionWrapper,
 } from '../shared/MotionScenes';
 import { ProgressBar } from '../shared/ProgressBar';
+import { TextAudit } from '../shared/TextAudit';
 import { SafeZoneGuides } from '../shared/SafeZoneGuides';
 
 void loadLocalFonts();
@@ -226,6 +227,7 @@ export const ExplainerReel: React.FC<VideoProps> = (props) => {
       <ProgressBar color={accentPrimary} />
 
       {/* Optional Safe Zone Guides */}
+      <TextAudit />
       {props.showSafeZoneGuides && <SafeZoneGuides mode="reels" />}
     </AbsoluteFill>
   );

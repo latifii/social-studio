@@ -154,6 +154,9 @@ describe('Phase 3: 8-brand scale, FFmpeg QA, Export ZIP, Manual Publish, Cost Re
       expect(qa.checks.find((c) => c.id === 'forbidden_mentions')?.status).toBe('pass');
       expect(qa.checks.find((c) => c.id === 'visual_ai_text_review')?.status).toBe('warn');
 
+      expect(qa.checks.find(c => c.id === 'black_frames')?.status).toBe('pass');
+      expect(qa.checks.find(c => c.id === 'av_sync')?.status).toBe('pass');
+
       // 5. Build export package ZIP + test cache hit + verify ZIP with OS .NET ZipFile
       const pkgRes1 = await fetch(`${baseUrl}/api/episodes/${ep.id}/package`, {
         method: 'POST',
@@ -190,6 +193,23 @@ describe('Phase 3: 8-brand scale, FFmpeg QA, Export ZIP, Manual Publish, Cost Re
       const captionContent = fs.readFileSync(path.join(extractDir, 'caption.txt'), 'utf8');
       expect(captionContent).toContain('سه تکنیک سریع');
       expect(captionContent).toContain('#تمرکز');
+
+      // A replacement file must not bypass QA via the ZIP cache or force flag.
+      const bad = path.join(synDir, 'black.mp4');
+      await execFileAsync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=black:s=1080x1920:r=30:d=1.5',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5', '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-c:a', 'aac', '-shortest', bad]);
+      const file = runtime.ctx.storage.resolveKey(vidKey);
+      fs.copyFileSync(bad, file);
+      const blackQa = await (await fetch(`${baseUrl}/api/episodes/${ep.id}/qa`, { headers: authHeaders })).json() as typeof qa;
+      expect(blackQa.checks.find(c => c.id === 'black_frames')?.status).toBe('fail');
+      for (const force of [false, true]) {
+        const denied = await fetch(`${baseUrl}/api/episodes/${ep.id}/package`, {
+          method: 'POST', headers: authHeaders, body: JSON.stringify({ force }),
+        });
+        expect(denied.status).toBe(409);
+      }
+      fs.copyFileSync(synMp4, file);
 
       // 6. Manual publish & 7-day metrics
       const pubRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/publish`, {

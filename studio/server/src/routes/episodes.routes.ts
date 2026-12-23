@@ -28,7 +28,7 @@ import { JobType } from '../repositories/jobs.repo.js';
 import { StudioRuntime } from '../runtime.js';
 import { RuntimeSession } from '../security.js';
 import { buildEpisodePackage } from '../services/package.service.js';
-import { runEpisodeQa } from '../services/qa.service.js';
+import { latestQa, runEpisodeQa } from '../services/qa.service.js';
 import { asyncRoute, getParamString, sanitizeAsciiFilename } from './helpers.js';
 
 const upload = multer({
@@ -224,6 +224,7 @@ export function createEpisodesRouter(
         jobs,
         captions,
         previewCoverProps,
+        qaReport: latestQa(ctx, id),
         previewVideoProps,
       });
     })

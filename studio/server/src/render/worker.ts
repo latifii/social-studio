@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeCancelSignal, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
-import type { DynamicCoverInputProps, VideoProps } from '@studio/schema';
+import type { DynamicCoverInputProps, VideoProps, LayoutAudit } from '@studio/schema';
 import { startEphemeralAssetServer } from './asset-server.js';
 import { getOrBuildRemotionBundle } from './bundle-cache.js';
 
@@ -36,6 +36,7 @@ export type RenderWorkerResponse =
       sizeBytes: number;
       sha256: string;
       durationMs: number | null;
+      layout: LayoutAudit;
     }
   | { type: 'error'; error: string };
 
@@ -48,6 +49,16 @@ function send(msg: RenderWorkerResponse) {
 }
 
 async function handleRender(req: Exclude<RenderWorkerRequest, { type: 'cancel' }>) {
+  const layout: LayoutAudit = { frames: 0 };
+  const onArtifact = ({ filename, content }: { filename: string; content: string | Uint8Array }) => {
+    if (!filename.startsWith('layout-') || typeof content !== 'string') return;
+    const match = /^(\d+):([a-zA-Z,]*)/.exec(content);
+    if (!match) return;
+    layout.frames++;
+    for (const key of ['outsideMs', 'captionOutsideMs', 'collisionMs'] as const) {
+      if (match[2].split(',').includes(key)) layout[key] = Math.min(layout[key] ?? Infinity, Number(match[1]));
+    }
+  };
   const assetServer = await startEphemeralAssetServer(req.dataDir);
   try {
     send({ type: 'progress', progressPct: 5 });
@@ -76,6 +87,7 @@ async function handleRender(req: Exclude<RenderWorkerRequest, { type: 'cancel' }
       });
 
       await renderStill({
+        onArtifact,
         composition,
         serveUrl,
         output: req.outputPath,
@@ -92,6 +104,7 @@ async function handleRender(req: Exclude<RenderWorkerRequest, { type: 'cancel' }
         sizeBytes: buf.length,
         sha256: crypto.createHash('sha256').update(buf).digest('hex'),
         durationMs: null,
+        layout,
       });
       return;
     }
@@ -123,6 +136,7 @@ async function handleRender(req: Exclude<RenderWorkerRequest, { type: 'cancel' }
     });
 
     await renderMedia({
+      onArtifact,
       composition,
       serveUrl,
       codec: 'h264',
@@ -142,6 +156,7 @@ async function handleRender(req: Exclude<RenderWorkerRequest, { type: 'cancel' }
       sizeBytes: buf.length,
       sha256: crypto.createHash('sha256').update(buf).digest('hex'),
       durationMs: hydratedVideoProps.durationMs,
+      layout,
     });
   } finally {
     await assetServer.close();

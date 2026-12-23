@@ -1,3 +1,5 @@
+import { AbsoluteFill } from 'remotion';
+import { TextAudit } from '../shared/TextAudit';
 import React from 'react';
 import { DynamicCoverInputProps } from '@studio/schema';
 import { loadLocalFonts } from '../shared/fonts';
@@ -8,7 +10,11 @@ import { PaperTornCover } from './templates/PaperTornCover';
 
 void loadLocalFonts();
 
-export const DynamicCover: React.FC<DynamicCoverInputProps> = (props) => {
+export const DynamicCover: React.FC<DynamicCoverInputProps> = (props) => (
+  <AbsoluteFill><Template {...props} /><TextAudit cover /></AbsoluteFill>
+);
+
+const Template: React.FC<DynamicCoverInputProps> = (props) => {
   switch (props.cover.template) {
     case 'paper-torn':
       return <PaperTornCover {...props} />;

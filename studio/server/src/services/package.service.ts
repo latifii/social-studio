@@ -1,5 +1,6 @@
 import { computePackageInputHash, sha256Hex } from '@studio/schema';
-import { StudioContext } from '../queue/job-queue.js';
+import { QualityError, requireQuality, runEpisodeQa, type QaReport } from './qa.service.js';
+import type { StudioContext } from '../queue/job-queue.js';
 import { createZipBuffer } from './zip.js';
 
 export interface PackageBuildResult {
@@ -24,7 +25,7 @@ export function formatCaptionTxt(caption: string, hashtags: string[]): string {
 export async function buildEpisodePackage(
   ctx: StudioContext,
   episodeId: string,
-  options: { jobId?: string | null; force?: boolean } = {}
+  options: { jobId?: string | null; force?: boolean; report?: QaReport } = {}
 ): Promise<PackageBuildResult> {
   const episode = ctx.episodesRepo.getById(episodeId);
   if (!episode) {
@@ -40,6 +41,7 @@ export async function buildEpisodePackage(
     throw err;
   }
 
+  const report = requireQuality(ctx, episodeId, options.report ?? await runEpisodeQa(ctx, episodeId, k => k));
   const videoArt = ctx.artifactsRepo.getCurrent(episode.id, 'video');
   if (!videoArt || !ctx.storage.exists(videoArt.storageKey)) {
     const err = new Error('Cannot build export package: rendered final.mp4 is missing') as Error & {
@@ -76,6 +78,13 @@ export async function buildEpisodePackage(
   const captionStorageKey = `${epBase}/caption.txt`;
   const zipStorageKey = `${epBase}/export-bundle.zip`;
 
+  const [videoBuf, coverBuf] = await Promise.all([
+    ctx.storage.readBuffer(videoArt.storageKey), ctx.storage.readBuffer(coverArt.storageKey),
+  ]);
+  if (sha256Hex(videoBuf) !== videoArt.sha256 || sha256Hex(coverBuf) !== coverArt.sha256) {
+    throw new QualityError('فایل‌های خروجی تغییر کرده‌اند. نسخهٔ نهایی را دوباره رندر کنید.');
+  }
+  requireQuality(ctx, episodeId, report);
   const existingZip = ctx.artifactsRepo.getCurrent(episode.id, 'package');
   if (
     !options.force &&
@@ -95,8 +104,7 @@ export async function buildEpisodePackage(
   }
 
   await ctx.storage.putText(captionStorageKey, captionTxt);
-  const videoBuf = await ctx.storage.readBuffer(videoArt.storageKey);
-  const coverBuf = await ctx.storage.readBuffer(coverArt.storageKey);
+
 
   const zipBuf = createZipBuffer([
     { name: 'final.mp4', data: videoBuf },
@@ -108,6 +116,7 @@ export async function buildEpisodePackage(
   if (options.jobId && ctx.jobsRepo.getById(options.jobId)?.status !== 'running') {
     throw new Error('Package job cancelled');
   }
+  requireQuality(ctx, episodeId, report);
   ctx.artifactsRepo.registerArtifact({
     episodeId: episode.id,
     step: 'package',

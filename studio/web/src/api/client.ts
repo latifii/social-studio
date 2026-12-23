@@ -187,6 +187,7 @@ export interface EpisodeDetailResponse {
   captions: CaptionWord[];
   previewCoverProps: DynamicCoverInputProps | null;
   previewVideoProps: VideoProps | null;
+  qaReport: QaReportResponse | null;
 }
 
 export interface QaReportResponse {

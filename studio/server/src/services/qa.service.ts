@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { StudioContext } from '../queue/job-queue.js';
+import { CaptionWordSchema, hashCanonical, type LayoutAudit } from '@studio/schema';
+import { z } from 'zod';
+import { blackFrames, checkSync, subtitleChecks, textBounds } from './output-checks.js';
+import type { StudioContext } from '../queue/job-queue.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -14,6 +17,7 @@ export interface QaCheckItem {
 }
 
 export interface QaReport {
+  fingerprint: string;
   episodeId: string;
   overallStatus: QaStatus;
   checkedAt: string;
@@ -52,6 +56,9 @@ async function ffprobeJson(filePath: string) {
       width?: number;
       height?: number;
       r_frame_rate?: string;
+      avg_frame_rate?: string;
+      start_time?: string;
+      duration?: string;
     }>;
     format?: { duration?: string };
   };
@@ -66,6 +73,7 @@ async function measureLoudness(
     '-nostats',
     '-i',
     filePath,
+    '-vn',
     '-af',
     `loudnorm=I=${targetLufs}:TP=-1:LRA=11:print_format=json`,
     '-f',
@@ -118,6 +126,7 @@ export async function runEpisodeQa(
   }
 
   const checks: QaCheckItem[] = [];
+  const fingerprint = qaFingerprint(ctx, episodeId);
   const measured: QaReport['measured'] = {};
 
   const artifacts = ctx.artifactsRepo.listCurrentByEpisode(episode.id);
@@ -131,14 +140,16 @@ export async function runEpisodeQa(
     checks.push({
       id: 'video_resolution_fps',
       label: 'رزولوشن و فریم‌ریت ویدیو',
-      status: 'warn',
+      status: 'fail',
       details: 'فایل ویدیوی نهایی هنوز رندر نشده است.',
     });
   } else {
-    const probe = await ffprobeJson(ctx.storage.resolveKey(videoArt.storageKey));
+    const file = ctx.storage.resolveKey(videoArt.storageKey);
+    const probe = await ffprobeJson(file).catch(() => ({ streams: [], format: { duration: '' } }));
+
     const vStream = probe.streams?.find((s) => s.codec_type === 'video');
     const aStream = probe.streams?.find((s) => s.codec_type === 'audio');
-    const fps = parseFrameRate(vStream?.r_frame_rate);
+    const fps = parseFrameRate(vStream?.avg_frame_rate) ?? parseFrameRate(vStream?.r_frame_rate);
     const dur = probe.format?.duration ? Number(probe.format.duration) : undefined;
 
     measured.videoWidth = vStream?.width;
@@ -148,11 +159,26 @@ export async function runEpisodeQa(
 
     const okSize = vStream?.width === 1080 && vStream?.height === 1920;
     const okFps = fps !== undefined && Math.abs(fps - 30) <= 0.1;
-    const okAudio = Boolean(aStream);
+    const okAudio = aStream?.codec_name === 'aac';
+    let narrationMs: number | undefined;
+    if (audioArt && ctx.storage.exists(audioArt.storageKey)) {
+      const source = await ffprobeJson(ctx.storage.resolveKey(audioArt.storageKey)).catch(() => null);
+      const length = Number(source?.streams?.find(s => s.codec_type === 'audio')?.duration ?? source?.format?.duration);
+      if (length > 0) narrationMs = length * 1000;
+      else checks.push({ id: 'narration', label: 'مدت نریشن', status: 'warn', details: 'اندازه‌گیری فایل نریشن ممکن نشد.' });
+    }
+    checks.push(checkSync(vStream, aStream, narrationMs));
+    if (vStream) {
+      checks.push(await blackFrames(file).catch((): QaCheckItem => ({
+        id: 'black_frames', label: 'رمزگشایی ویدیو', status: 'fail',
+        details: 'خواندن فریم‌ها با FFmpeg کامل نشد. سلامت ویدیو را بررسی کنید.',
+      })));
+    }
+
     checks.push({
       id: 'video_resolution_fps',
       label: 'رزولوشن و فریم‌ریت ویدیو',
-      status: okSize && okFps && okAudio ? 'pass' : 'fail',
+      status: okSize && okFps && okAudio && vStream?.codec_name === 'h264' ? 'pass' : 'fail',
       details: `${vStream?.width ?? '?'}×${vStream?.height ?? '?'} @ ${fps ?? '?'}fps · ویدیو: ${vStream?.codec_name ?? '?'} · صدا: ${aStream?.codec_name ?? 'ندارد'}`,
     });
 
@@ -189,7 +215,7 @@ export async function runEpisodeQa(
     const { inputI, inputTp } = await measureLoudness(
       ctx.storage.resolveKey(loudnessSource.storageKey),
       targetLufs
-    );
+    ).catch(() => ({ inputI: null, inputTp: null }));
     measured.loudnessLufs = inputI;
     measured.truePeakDbtp = inputTp;
 
@@ -197,7 +223,7 @@ export async function runEpisodeQa(
       checks.push({
         id: 'audio_loudness',
         label: 'بلندی صدا (LUFS)',
-        status: 'warn',
+        status: videoArt ? 'fail' : 'warn',
         details: 'صدا بی‌صدا (Silence) یا غیرقابل اندازه‌گیری بود.',
       });
     } else {
@@ -217,15 +243,15 @@ export async function runEpisodeQa(
     checks.push({
       id: 'cover_resolution',
       label: 'کاور رندرشده (9:16)',
-      status: 'warn',
+      status: 'fail',
       details: 'فایل cover.png هنوز رندر نشده است.',
     });
   } else {
-    const probe = await ffprobeJson(ctx.storage.resolveKey(coverArt.storageKey));
+    const probe = await ffprobeJson(ctx.storage.resolveKey(coverArt.storageKey)).catch(() => ({ streams: [] }));
     const vStream = probe.streams?.find((s) => s.codec_type === 'video');
     measured.coverWidth = vStream?.width;
     measured.coverHeight = vStream?.height;
-    const ok = vStream?.width === 1080 && vStream?.height === 1920;
+    const ok = vStream?.codec_name === 'png' && vStream?.width === 1080 && vStream?.height === 1920;
     checks.push({
       id: 'cover_resolution',
       label: 'کاور رندرشده (9:16)',
@@ -233,6 +259,28 @@ export async function runEpisodeQa(
       details: `${vStream?.width ?? '?'}×${vStream?.height ?? '?'} (${vStream?.codec_name ?? '?'})`,
     });
   }
+
+  for (const art of [videoArt, coverArt]) {
+    if (!art) continue;
+    const layout = art.jobId ? ctx.settingsRepo.get<LayoutAudit | undefined>('layout:' + art.jobId, undefined) : undefined;
+    checks.push(textBounds(layout, art.step === 'cover'));
+  }
+
+  const timestamps = artifacts.find(a => a.step === 'timestamps');
+  const words = timestamps && ctx.storage.exists(timestamps.storageKey)
+    ? await ctx.storage.readBuffer(timestamps.storageKey).then(buf =>
+      z.array(CaptionWordSchema).min(1).parse(JSON.parse(buf.toString()))).catch(() => null)
+    : null;
+  if (words) {
+    checks.push(...subtitleChecks(words, measured.videoDurationSec === undefined ? undefined : measured.videoDurationSec * 1000));
+  } else {
+    checks.push({ id: 'subtitle_timing', label: 'زمان‌بندی زیرنویس', status: timestamps ? 'fail' : 'warn',
+      details: timestamps ? 'فایل زمان‌بندی خالی، نامعتبر یا حذف شده است.' : 'فایل زمان‌بندی برای بررسی موجود نیست.' });
+  }
+  const outdated = ctx.stepsRepo.listByEpisode(episodeId)
+    .filter(s => ['video','cover','timestamps'].includes(s.step) && ['failed','stale','running'].includes(s.status));
+  if (outdated.length) checks.push({ id: 'outdated', label: 'اعتبار نسخهٔ خروجی', status: 'fail',
+    details: 'این مراحل باید تکمیل یا دوباره اجرا شوند: ' + outdated.map(s => s.step).join('، ') });
 
   // 5. Caption & hashtags count
   const hashtags: string[] = episode.hashtagsJson ? JSON.parse(episode.hashtagsJson) : [];
@@ -251,6 +299,7 @@ export async function runEpisodeQa(
   const buckets = [
     caption,
     ...hashtags,
+    ...(words ? [words.map(w => w.text).join(' ')] : []),
     ...(script?.segments.map((s) => s.text) ?? []),
     ...(script?.scenes.map((sc) => sc.onScreenText ?? '') ?? []),
   ];
@@ -294,7 +343,8 @@ export async function runEpisodeQa(
       ? 'warn'
       : 'pass';
 
-  return {
+  const report: QaReport = {
+    fingerprint,
     episodeId: episode.id,
     overallStatus,
     checkedAt: new Date().toISOString(),
@@ -302,4 +352,39 @@ export async function runEpisodeQa(
     checks,
     visualAssetsToInspect,
   };
+  if (qaFingerprint(ctx, episodeId) !== fingerprint) throw new QualityError('ورودی‌ها تغییر کردند. کنترل کیفیت را دوباره اجرا کنید.');
+  // Session-specific media URLs must not be persisted.
+  ctx.settingsRepo.set('qa:' + episodeId, { ...report, visualAssetsToInspect: [] });
+  ctx.eventBus?.emit({ type: 'episode:updated', episodeId });
+  return report;
+}
+
+export class QualityError extends Error {
+  readonly statusCode = 409;
+}
+
+function qaFingerprint(ctx: StudioContext, id: string) {
+  const ep = ctx.episodesRepo.getById(id);
+  const files = ctx.artifactsRepo.listCurrentByEpisode(id)
+    .filter(a => a.step !== 'package').map(a => a.id).sort();
+  const states = ctx.stepsRepo.listByEpisode(id).filter(s => ['video','cover','timestamps'].includes(s.step))
+    .map(s => s.step + ':' + s.status).sort();
+  return hashCanonical({ files, states, script: ep?.scriptHash, caption: ep?.caption,
+    hashtags: ep?.hashtagsJson, brand: ep?.brandVersionId, cover: ep?.coverPropsJson });
+}
+
+export function latestQa(ctx: StudioContext, id: string) {
+  const report = ctx.settingsRepo.get<QaReport | null>('qa:' + id, null);
+  return report && report.fingerprint === qaFingerprint(ctx, id) ? report : null;
+}
+
+export function requireQuality(ctx: StudioContext, id: string, report: QaReport) {
+  if (report.episodeId !== id || report.fingerprint !== qaFingerprint(ctx, id)) {
+    throw new QualityError('خروجی تغییر کرده است. بررسی کیفیت را تکرار کنید.');
+  }
+  if (report.overallStatus === 'fail') {
+    throw new QualityError('ساخت بسته متوقف شد. ' +
+      report.checks.filter(c => c.status === 'fail').map(c => c.label).join('، '));
+  }
+  return report;
 }

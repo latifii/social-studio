@@ -99,6 +99,11 @@ export const VideoPropsSchema = z.object({
 
 export type VideoProps = z.infer<typeof VideoPropsSchema>;
 
+export const DEFAULT_TAIL_MS = 600;
+export function expectedVideoMs(narrationMs: number, tailMs = DEFAULT_TAIL_MS) {
+  return Math.max(1000, Math.round(narrationMs + tailMs));
+}
+
 export function buildVideoProps(params: {
   script: Script;
   brand: BrandProfile;
@@ -118,13 +123,13 @@ export function buildVideoProps(params: {
     assetMap,
     audio,
     narrationDurationMs,
-    tailMs = 600,
+    tailMs = DEFAULT_TAIL_MS,
     format = brand.formats.default,
     showSafeZoneGuides = false,
     allowMissingAssets = false,
   } = params;
 
-  const durationMs = Math.max(1000, Math.round(narrationDurationMs + tailMs));
+  const durationMs = expectedVideoMs(narrationDurationMs, tailMs);
 
   // Map segmentId -> startMs of its first word
   const segmentStartMs = new Map<string, number>();

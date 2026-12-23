@@ -14,7 +14,6 @@ import {
   EpisodeDetailResponse,
   FlowStatus,
   PackageBuildResponse,
-  QaReportResponse,
   StudioSseEvent,
   ensureMediaNonce,
   studioApi,
@@ -145,7 +144,6 @@ export const EpisodeWorkspacePage: React.FC<{
   const [busyApprove2, setBusyApprove2] = useState(false);
 
   const [showSafeZone, setShowSafeZone] = useState(false);
-  const [qaReport, setQaReport] = useState<QaReportResponse | null>(null);
   const [qaBusy, setQaBusy] = useState(false);
   const [pkgResult, setPkgResult] = useState<PackageBuildResponse | null>(null);
   const [pkgBusy, setPkgBusy] = useState(false);
@@ -222,7 +220,6 @@ export const EpisodeWorkspacePage: React.FC<{
     setMetricsNotes(d.episode.manualMetrics?.notes ?? '');
 
     if (resetWizardStep) {
-      setQaReport(null);
       setPkgResult(null);
       setNormalizedPreview(null);
       setActiveStep(detectInitialStep(d));
@@ -601,7 +598,7 @@ export const EpisodeWorkspacePage: React.FC<{
               flowStatus={flowStatus}
               captionsDraft={captionsDraft}
               showSafeZone={showSafeZone}
-              qaReport={qaReport}
+              qaReport={detail.qaReport}
               qaBusy={qaBusy}
               pkgResult={pkgResult}
               pkgBusy={pkgBusy}
@@ -663,7 +660,7 @@ export const EpisodeWorkspacePage: React.FC<{
                 setQaBusy(true);
                 void studioApi
                   .runQa(detail.episode.id)
-                  .then(setQaReport)
+                  .then(() => refreshDetail(detail.episode.id, false))
                   .catch((err) =>
                     setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) })
                   )

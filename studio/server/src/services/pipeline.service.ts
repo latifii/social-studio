@@ -19,7 +19,7 @@ import { MediaGate } from '../media/media-gate.js';
 import { StudioContext } from '../queue/job-queue.js';
 import { JobQueue } from '../queue/job-queue.js';
 import { buildEpisodePackage } from './package.service.js';
-import { runEpisodeQa } from './qa.service.js';
+import { requireQuality, runEpisodeQa } from './qa.service.js';
 
 import { balance, checkBudget, estimateShot, memory } from './brand-memory.js';
 import { assertEditable, markReview } from './storyboard.js';
@@ -499,13 +499,13 @@ export class PipelineService {
 
     options.onStage?.('qa');
     this.setState(episodeId, { active: true, stage: 'qa', startedAt });
-    await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl);
+    const report = requireQuality(this.ctx, episodeId, await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl));
 
     if (this.isCancelled(episodeId)) return;
 
     options.onStage?.('package');
     this.setState(episodeId, { active: true, stage: 'package', startedAt });
-    await buildEpisodePackage(this.ctx, episodeId, {});
+    await buildEpisodePackage(this.ctx, episodeId, { report });
 
     if (this.isCancelled(episodeId)) return;
 
@@ -874,13 +874,13 @@ export class PipelineService {
 
         currentStage = 'qa';
         this.setState(episodeId, { active: true, stage: 'qa', startedAt });
-        await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl);
+        const report = requireQuality(this.ctx, episodeId, await runEpisodeQa(this.ctx, episodeId, this.toMediaUrl));
 
         if (this.isCancelled(episodeId)) return;
 
         currentStage = 'package';
         this.setState(episodeId, { active: true, stage: 'package', startedAt });
-        await buildEpisodePackage(this.ctx, episodeId, {});
+        await buildEpisodePackage(this.ctx, episodeId, { report });
 
         if (this.isCancelled(episodeId)) return;
 

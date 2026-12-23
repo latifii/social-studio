@@ -1,3 +1,4 @@
+import { COVER_LIMITS, REEL_LIMITS } from '@studio/schema/quality';
 import React from 'react';
 import { AbsoluteFill } from 'remotion';
 
@@ -9,10 +10,10 @@ export const SafeZoneGuides: React.FC<{ mode?: 'reels' | 'cover' }> = ({ mode = 
         <div
           style={{
             position: 'absolute',
-            top: 240,
+            top: COVER_LIMITS.top,
             left: 0,
             right: 0,
-            bottom: 1920 - 1680,
+            bottom: 1920 - COVER_LIMITS.bottom,
             borderTop: '3px dashed rgba(190, 55, 35, 0.85)',
             borderBottom: '3px dashed rgba(190, 55, 35, 0.85)',
           }}
@@ -38,6 +39,8 @@ export const SafeZoneGuides: React.FC<{ mode?: 'reels' | 'cover' }> = ({ mode = 
 
   return (
     <AbsoluteFill style={{ pointerEvents: 'none', zIndex: 90 }}>
+      <div style={{ position: 'absolute', top: REEL_LIMITS.top, bottom: 1920 - REEL_LIMITS.bottom,
+        left: REEL_LIMITS.inset, right: REEL_LIMITS.inset, borderInline: '2px dashed rgba(239,68,68,0.75)' }} />
       {/* Top 14% Reels UI header safe zone */}
       <div
         style={{
@@ -45,7 +48,7 @@ export const SafeZoneGuides: React.FC<{ mode?: 'reels' | 'cover' }> = ({ mode = 
           top: 0,
           left: 0,
           right: 0,
-          height: '14%',
+          height: REEL_LIMITS.top,
           backgroundColor: 'rgba(239, 68, 68, 0.14)',
           borderBottom: '2px dashed rgba(239, 68, 68, 0.75)',
         }}
@@ -57,7 +60,7 @@ export const SafeZoneGuides: React.FC<{ mode?: 'reels' | 'cover' }> = ({ mode = 
           bottom: 0,
           left: 0,
           right: 0,
-          height: '35%',
+          height: 1920 - REEL_LIMITS.bottom,
           backgroundColor: 'rgba(239, 68, 68, 0.14)',
           borderTop: '2px dashed rgba(239, 68, 68, 0.75)',
         }}
