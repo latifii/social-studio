@@ -138,7 +138,17 @@ export const EpisodeWorkspacePage: React.FC<{
 
   const [generatingScript, setGeneratingScript] = useState(false);
   const [revisingScript, setRevisingScript] = useState(false);
-  const [busyTts, setBusyTts] = useState(false);
+  const [sendingAudio, setSendingAudio] = useState(false);
+  const [audioError, setAudioError] = useState('');
+  const [pollError, setPollError] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const voiceJob = detail?.jobs.find(j => j.type === 'tts' && ['running', 'queued'].includes(j.status))
+    ?? detail?.jobs.find(j => j.type === 'tts');
+  const activeJobId = voiceJob && ['running', 'queued'].includes(voiceJob.status) ? voiceJob.id : undefined;
+  const busyTts = sendingAudio || !!activeJobId;
+  const requestId = React.useRef(0);
+  const episodeRef = React.useRef(selectedEpId);
+  episodeRef.current = selectedEpId;
   const [busyApprove2, setBusyApprove2] = useState(false);
 
   const [showSafeZone, setShowSafeZone] = useState(false);
@@ -173,7 +183,10 @@ export const EpisodeWorkspacePage: React.FC<{
       setDetail(null);
       return;
     }
-    const d = await studioApi.getEpisode(epId);
+    if (episodeRef.current !== epId) return;
+    const serial = ++requestId.current;
+    const d = await studioApi.getEpisode(epId, activeJobId || sendingAudio ? 20000 : undefined);
+    if (episodeRef.current !== epId || serial !== requestId.current) return;
     setDetail(d);
     setBriefDraft(d.episode.brief ?? createEmptyBrief(d.episode.title));
 
@@ -213,6 +226,8 @@ export const EpisodeWorkspacePage: React.FC<{
   }
 
   useEffect(() => {
+    setAudioError('');
+    setNormalizedPreview(null);
     void refreshDetail(selectedEpId, true).catch(() => setLoadFailed(true));
   }, [selectedEpId]);
 
@@ -230,6 +245,43 @@ export const EpisodeWorkspacePage: React.FC<{
       }
     }
   }, [lastEvent, selectedEpId]);
+
+  // SSE is the fast path. Poll the individual job if an event is lost or the tab reloads.
+  useEffect(() => {
+    setPollError(false);
+    if (!activeJobId || !selectedEpId || detail?.episode.id !== selectedEpId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const { job } = await studioApi.getJob(activeJobId!);
+        if (stopped) return;
+        if (job.status !== 'running' && job.status !== 'queued') {
+          await refreshDetail(selectedEpId, false);
+        } else {
+          setDetail(old => old && { ...old, jobs: old.jobs.map(j => j.id === job.id && ['queued', 'running'].includes(j.status) ? job : j) });
+        }
+        if (!stopped) setPollError(false);
+      } catch {
+        if (!stopped) setPollError(true);
+      }
+      if (!stopped) timer = setTimeout(check, 3000);
+    }
+    timer = setTimeout(check, 2500);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [selectedEpId, activeJobId, detail?.episode.id]);
+
+  async function cancelVoice() {
+    if (!activeJobId || cancelling) return;
+    setCancelling(true);
+    setAudioError('');
+    try {
+      await studioApi.cancelJob(activeJobId);
+      await refreshDetail(selectedEpId, false);
+    } catch {
+      setAudioError('لغو درخواست تأیید نشد. اتصال به استودیو را بررسی کنید.');
+    } finally { setCancelling(false); }
+  }
 
   function parseHashtags(): string[] {
     return hashtagsText
@@ -318,35 +370,29 @@ export const EpisodeWorkspacePage: React.FC<{
     }
   }
 
-  async function handleGenerateTts() {
-    if (!selectedEpId) return;
-    setBusyTts(true);
+  async function handleAudio(file?: File) {
+    if (!selectedEpId || busyTts || busyApprove2) return;
+    setSendingAudio(true);
+    setAudioError('');
     setMsg(null);
     try {
-      await studioApi.saveAudioConfig(selectedEpId, audioConfigDraft);
-      const payload: Script = { ...scriptDraft, hashtags: parseHashtags() };
-      await studioApi.saveScript(selectedEpId, payload, true);
-      await studioApi.enqueueJob(selectedEpId, 'tts', true);
-      await refreshDetail(selectedEpId, false);
-      setMsg({ type: 'ok', text: 'تولید صدا در صف قرار گرفت؛ پس از اتمام می‌توانید گوش دهید.' });
+      await studioApi.saveAudioConfig(selectedEpId, { ...audioConfigDraft, source: file ? 'human' : 'tts' });
+      if (file) {
+        await studioApi.uploadEpisodeAsset(selectedEpId, { step: 'audio', file });
+        await refreshDetail(selectedEpId, false);
+      } else {
+        const payload: Script = { ...scriptDraft, hashtags: parseHashtags() };
+        await studioApi.saveScript(selectedEpId, payload, true);
+        const { job } = await studioApi.enqueueJob(selectedEpId, 'tts', true);
+        setDetail(old => !old || old.episode.id !== job.episodeId || old.jobs.some(j => j.id === job.id)
+          ? old : { ...old, jobs: [job, ...old.jobs] });
+      }
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setBusyTts(false);
-    }
-  }
-
-  async function handleUploadHumanAudio(file: File) {
-    if (!selectedEpId) return;
-    setMsg(null);
-    try {
-      await studioApi.saveAudioConfig(selectedEpId, { ...audioConfigDraft, source: 'human' });
-      await studioApi.uploadEpisodeAsset(selectedEpId, { step: 'audio', file });
-      await refreshDetail(selectedEpId, false);
-      setMsg({ type: 'ok', text: 'ضبط انسانی با استاندارد -14 LUFS نرمال‌سازی و ذخیره شد.' });
-    } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    }
+      setAudioError(err instanceof Error && err.name === 'TimeoutError'
+        ? 'استودیو پاسخ نداد. وضعیت درخواست را پس از بررسی اتصال دوباره بررسی کنید.'
+        : err instanceof Error ? err.message : String(err));
+      if (!file) void refreshDetail(selectedEpId, false).catch(() => setPollError(true));
+    } finally { setSendingAudio(false); }
   }
 
   async function handleApproveGate2(review = false) {
@@ -522,9 +568,17 @@ export const EpisodeWorkspacePage: React.FC<{
               aiMode={aiStatus?.mode ?? 'api'}
               normalizedPreview={normalizedPreview}
               busyTts={busyTts}
+              voiceJob={voiceJob}
+              sending={sendingAudio}
+              connectionLost={pollError}
+              audioError={audioError}
+              cancelling={cancelling}
+              onCancel={() => void cancelVoice()}
+              audioReady={detail.steps.some(s => s.step === 'audio' && s.status === 'done')}
               busyApprove={busyApprove2}
-              onChangeAudioConfig={setAudioConfigDraft}
+              onChangeAudioConfig={next => { setAudioConfigDraft(next); setAudioError(''); }}
               onChangeSegmentText={(idx, text) => {
+                setNormalizedPreview(null);
                 const next = [...scriptDraft.segments];
                 next[idx] = { ...next[idx], text };
                 setScriptDraft({ ...scriptDraft, segments: next });
@@ -535,10 +589,11 @@ export const EpisodeWorkspacePage: React.FC<{
                     detail.episode.id,
                     scriptDraft.segments.map((s) => s.text).join(' ')
                   )
-                  .then((r) => setNormalizedPreview(r.normalizedText));
+                  .then((r) => setNormalizedPreview(r.normalizedText))
+                  .catch(() => setAudioError('دریافت متن تلفظ‌شده ممکن نشد. اتصال را بررسی کنید.'));
               }}
-              onGenerateTts={() => void handleGenerateTts()}
-              onUploadHumanAudio={(file) => void handleUploadHumanAudio(file)}
+              onGenerateTts={() => void handleAudio()}
+              onUploadHumanAudio={(file) => void handleAudio(file)}
               onSaveMinorNarration={() => void handleSaveDraft(true)}
               onApproveGate2={(review) => void handleApproveGate2(review)}
             />

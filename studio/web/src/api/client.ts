@@ -38,11 +38,13 @@ function getTokenHeader(): Record<string, string> {
 async function apiRequest<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
-  body?: unknown
+  body?: unknown,
+  timeoutMs?: number
 ): Promise<T> {
   const isFormData = body instanceof FormData;
   const res = await fetch(path, {
     method,
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     headers: {
       ...getTokenHeader(),
       ...(!isFormData && body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -395,14 +397,14 @@ export const studioApi = {
   deleteEpisode: (id: string) =>
     apiRequest<{ ok: boolean; id: string }>('DELETE', `/api/episodes/${encodeURIComponent(id)}`),
 
-  getEpisode: (id: string) =>
-    apiRequest<EpisodeDetailResponse>('GET', `/api/episodes/${encodeURIComponent(id)}`),
+  getEpisode: (id: string, timeoutMs?: number) =>
+    apiRequest<EpisodeDetailResponse>('GET', `/api/episodes/${encodeURIComponent(id)}`, undefined, timeoutMs),
 
   saveScript: (id: string, script: Script, narrationOnly = false) =>
     apiRequest<{ warnings: string[]; estimatedDurationSec: number; structureChanged: boolean }>(
       'PUT',
       `/api/episodes/${encodeURIComponent(id)}/script${narrationOnly ? '?narrationOnly=true' : ''}`,
-      script
+      script, narrationOnly ? 20000 : undefined
     ),
 
   uploadBriefSource: (id: string, file: File) => {
@@ -449,7 +451,7 @@ export const studioApi = {
     apiRequest<{ audioConfig: EpisodeAudioConfig }>(
       'PUT',
       `/api/episodes/${encodeURIComponent(id)}/audio-config`,
-      config
+      config, 20000
     ),
 
   approveAudio: (id: string, autoBuild = true, review = false) =>
@@ -533,7 +535,7 @@ export const studioApi = {
     return apiRequest<{ artifact: ArtifactItem }>(
       'POST',
       `/api/episodes/${encodeURIComponent(id)}/assets`,
-      fd
+      fd, params.step === 'audio' ? 180000 : undefined
     );
   },
 
@@ -545,7 +547,7 @@ export const studioApi = {
     apiRequest<{ job: JobItem }>('POST', `/api/episodes/${encodeURIComponent(id)}/jobs`, {
       type,
       force,
-    }),
+    }, type === 'tts' ? 20000 : undefined),
 
   redesignCover: (
     id: string,
@@ -581,8 +583,11 @@ export const studioApi = {
     return apiRequest<CostReportResponse>('GET', `/api/reports/costs${qs ? `?${qs}` : ''}`);
   },
 
+  getJob: (jobId: string) =>
+    apiRequest<{ job: JobItem }>('GET', `/api/jobs/${encodeURIComponent(jobId)}`, undefined, 10000),
+
   cancelJob: (jobId: string) =>
-    apiRequest<{ job: JobItem }>('POST', `/api/jobs/${encodeURIComponent(jobId)}/cancel`),
+    apiRequest<{ job: JobItem }>('POST', `/api/jobs/${encodeURIComponent(jobId)}/cancel`, undefined, 15000),
 
   getFlowStatus: () => apiRequest<FlowStatus>('GET', '/api/flow/status'),
 

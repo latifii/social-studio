@@ -75,6 +75,8 @@ describe('@studio/server', () => {
       expect(rt.ctx.jobsRepo.markRunning(cancelled.id)?.status).toBe('running');
       expect(rt.ctx.jobsRepo.markRunning(cancelled.id)).toBeNull();
       rt.ctx.stepsRepo.markStep(ep.id, 'audio', 'running', null);
+      expect(rt.queue.enqueue({ episodeId: ep.id, type: 'tts', force: true }).id).toBe(cancelled.id);
+      expect(rt.ctx.jobsRepo.list(ep.id).filter(j => j.type === 'tts')).toHaveLength(1);
       rt.queue.cancelJob(cancelled.id);
       expect(rt.ctx.jobsRepo.markDone(cancelled.id).status).toBe('cancelled');
       expect(rt.ctx.jobsRepo.markFailed(cancelled.id, 'late').status).toBe('cancelled');

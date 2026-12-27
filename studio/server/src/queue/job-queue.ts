@@ -143,6 +143,11 @@ export class JobQueue {
     force?: boolean;
     priority?: number;
   }): JobRow {
+    if (params.type === 'tts') {
+      const active = this.ctx.jobsRepo.list(params.episodeId)
+        .find(j => j.type === 'tts' && (j.status === 'running' || j.status === 'queued'));
+      if (active) return active;
+    }
     const job = this.ctx.jobsRepo.createJob({
       episodeId: params.episodeId,
       type: params.type,
@@ -399,18 +404,36 @@ export class JobQueue {
         return inputHash;
       }
 
-      const wavKey = `${epBaseKey}/audio/narration.wav`;
-      const m4aKey = `${epBaseKey}/audio/narration.m4a`;
+      // A cancelled or failed attempt must never overwrite the playable take.
+      const wavKey = `${epBaseKey}/audio/narration-${job.id}.wav`;
+      const m4aKey = `${epBaseKey}/audio/narration-${job.id}.m4a`;
+      const controller = new AbortController();
+      const timeout = AbortSignal.timeout(180_000);
+      const signal = AbortSignal.any([controller.signal, timeout]);
+      this.activeCancels.set(job.id, () => controller.abort());
       const tts = new GeminiTtsProvider();
+      const wavPath = this.ctx.storage.resolveKey(wavKey);
+      const m4aPath = this.ctx.storage.resolveKey(m4aKey);
       const res = await tts.synthesize({
+        signal,
+        onAudioReceived: () => this.ctx.jobsRepo.updateProgress(job.id, 80),
         text: normalizedText,
         model: brand.profile.audio.ttsModel,
         voice: effectiveVoice,
         tempo: effectiveTempo,
         stylePrompt: effectiveStylePrompt,
         loudnessLufs: brand.profile.audio.loudnessLufs,
-        outWavPath: this.ctx.storage.resolveKey(wavKey),
-        outM4aPath: this.ctx.storage.resolveKey(m4aKey),
+        outWavPath: wavPath,
+        outM4aPath: m4aPath,
+      }).catch(async (error: unknown) => {
+        await Promise.all([wavPath, wavPath + '.norm.tmp.wav', m4aPath].map(file =>
+          fs.promises.rm(file, { force: true }).catch(() => undefined)
+        ));
+        if (timeout.aborted) throw new Error('ساخت صدا پس از ۳ دقیقه متوقف شد. اتصال به Gemini را بررسی و دوباره تلاش کنید.');
+        if (error instanceof TypeError && error.message.includes('fetch')) {
+          throw new Error('اتصال به سرویس صدای Gemini برقرار نشد. اینترنت و پراکسی سرور را بررسی کنید.');
+        }
+        throw error;
       });
 
       const m4aMeta = await this.ctx.storage.stat(m4aKey);

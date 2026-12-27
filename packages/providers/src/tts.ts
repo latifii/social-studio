@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 export interface TtsSynthesizeRequest {
+  signal?: AbortSignal;
+  onAudioReceived?: () => void;
   text: string;
   model: string;
   voice: string;
@@ -45,7 +47,7 @@ export function resolveGeminiApiKey(): string {
   throw new Error('Missing GEMINI_API_KEY in environment (and no fallback key found)');
 }
 
-export async function probeAudioDurationMs(filePath: string): Promise<number> {
+export async function probeAudioDurationMs(filePath: string, signal?: AbortSignal): Promise<number> {
   const { stdout } = await execFileAsync('ffprobe', [
     '-v',
     'error',
@@ -54,7 +56,7 @@ export async function probeAudioDurationMs(filePath: string): Promise<number> {
     '-of',
     'default=noprint_wrappers=1:nokey=1',
     filePath,
-  ]);
+  ], { signal });
   const sec = Number(stdout.trim());
   if (!Number.isFinite(sec) || sec <= 0) {
     throw new Error(`Invalid audio duration from ffprobe for ${filePath}: "${stdout}"`);
@@ -67,6 +69,7 @@ export async function probeAudioDurationMs(filePath: string): Promise<number> {
  * and outputs both WAV (48kHz) and M4A (AAC 192k).
  */
 export async function normalizeAudioFile(params: {
+  signal?: AbortSignal;
   inputPath: string;
   outWavPath: string;
   outM4aPath: string;
@@ -97,7 +100,7 @@ export async function normalizeAudioFile(params: {
     '-ac',
     '1',
     tempWav,
-  ]);
+  ], { signal: params.signal });
   await fs.promises.rename(tempWav, outWavPath);
 
   await execFileAsync('ffmpeg', [
@@ -109,9 +112,9 @@ export async function normalizeAudioFile(params: {
     '-b:a',
     '192k',
     outM4aPath,
-  ]);
+  ], { signal: params.signal });
 
-  const durationMs = await probeAudioDurationMs(outM4aPath);
+  const durationMs = await probeAudioDurationMs(outM4aPath, params.signal);
   return { durationMs };
 }
 
@@ -130,7 +133,7 @@ export class GeminiTtsProvider implements TtsProvider {
       'CRITICAL: Speak ONLY the exact text provided in the user message verbatim in Persian. Do NOT read, repeat, translate, or announce these instructions or the tone description.',
     ].join('\n');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${req.model}:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${req.model}:generateContent`;
     const speechGenerationConfig = {
       responseModalities: ['AUDIO'],
       speechConfig: {
@@ -151,10 +154,21 @@ export class GeminiTtsProvider implements TtsProvider {
 
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        signal: req.signal,
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
       });
-      const data = (await res.json()) as {
+      const raw = await res.text();
+      if (raw.trimStart().startsWith('<') || res.headers.get('content-type')?.includes('text/html')) {
+        throw new Error(`سرویس صدای Gemini به‌جای دادهٔ صوتی صفحهٔ وب برگرداند (HTTP ${res.status}). دسترسی شبکه و پراکسی سرور به Gemini را بررسی کنید.`);
+      }
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error(`پاسخ سرویس صدا قابل خواندن نیست (HTTP ${res.status}). دوباره تلاش کنید.`);
+      }
+      const data = parsed as {
         error?: { message?: string; status?: string };
         candidates?: Array<{
           content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
@@ -177,44 +191,49 @@ export class GeminiTtsProvider implements TtsProvider {
     }
 
     if (!res.ok) {
-      throw new Error(`Gemini TTS error (${res.status}): ${JSON.stringify(data.error ?? data)}`);
+      const hint = res.status === 429 ? 'سهمیه یا تعداد درخواست‌ها به حد مجاز رسیده است.'
+        : [401, 403].includes(res.status) ? 'کلید و مجوز دسترسی به Gemini را بررسی کنید.'
+        : 'درخواست ساخت صدا ناموفق بود.';
+      throw new Error(`${hint} (HTTP ${res.status}) ${data.error?.message?.slice(0, 300) ?? ''}`);
     }
 
     const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
     if (!part?.inlineData?.data) {
-      throw new Error('Gemini TTS returned no inlineData audio');
+      throw new Error('پاسخ Gemini فاقد صدا بود. متن و گوینده را بررسی کنید.');
     }
 
+    req.signal?.throwIfAborted();
+    req.onAudioReceived?.();
     const mimeType = part.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000';
     const audioBuf = Buffer.from(part.inlineData.data, 'base64');
 
     await fs.promises.mkdir(path.dirname(req.outWavPath), { recursive: true });
     const rawTmpPath = `${req.outWavPath}.raw.tmp`;
 
-    if (mimeType.includes('L16') || mimeType.includes('pcm')) {
-      const rateMatch = mimeType.match(/rate=(\d+)/);
-      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      const pcmPath = `${rawTmpPath}.pcm`;
-      await fs.promises.writeFile(pcmPath, audioBuf);
-      await execFileAsync('ffmpeg', [
-        '-y',
-        '-f',
-        's16le',
-        '-ar',
-        String(sampleRate),
-        '-ac',
-        '1',
-        '-i',
-        pcmPath,
-        `${rawTmpPath}.wav`,
-      ]);
-      await fs.promises.rm(pcmPath, { force: true });
-    } else {
-      await fs.promises.writeFile(`${rawTmpPath}.wav`, audioBuf);
-    }
-
     try {
+      if (mimeType.includes('L16') || mimeType.includes('pcm')) {
+        const rateMatch = mimeType.match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        const pcmPath = `${rawTmpPath}.pcm`;
+        await fs.promises.writeFile(pcmPath, audioBuf);
+        await execFileAsync('ffmpeg', [
+          '-y',
+          '-f',
+          's16le',
+          '-ar',
+          String(sampleRate),
+          '-ac',
+          '1',
+          '-i',
+          pcmPath,
+          `${rawTmpPath}.wav`,
+        ], { signal: req.signal });
+      } else {
+        await fs.promises.writeFile(`${rawTmpPath}.wav`, audioBuf);
+      }
+
       const { durationMs } = await normalizeAudioFile({
+        signal: req.signal,
         inputPath: `${rawTmpPath}.wav`,
         outWavPath: req.outWavPath,
         outM4aPath: req.outM4aPath,
@@ -230,7 +249,9 @@ export class GeminiTtsProvider implements TtsProvider {
         charCount: req.text.length,
       };
     } finally {
-      await fs.promises.rm(`${rawTmpPath}.wav`, { force: true });
+      await Promise.all(['.wav', '.pcm'].map(ext =>
+        fs.promises.rm(rawTmpPath + ext, { force: true }).catch(() => undefined)
+      ));
     }
   }
 }
