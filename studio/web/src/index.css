@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./studio.css";
+@import "./library.css";
 
 @font-face {
   font-family: 'Vazirmatn';

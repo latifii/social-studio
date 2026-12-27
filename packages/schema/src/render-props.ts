@@ -55,6 +55,7 @@ export const VideoSceneSchema = z.object({
   overlayBadge: z.string().optional(),
   motion: StillMotionSchema.optional(),
   motionGraphic: SceneMotionGraphicSchema.optional(),
+  alternateLayout: z.boolean().optional(),
 });
 
 export type VideoScene = z.infer<typeof VideoSceneSchema>;
@@ -167,6 +168,7 @@ export function buildVideoProps(params: {
       overlayBadge: scene.overlayBadge ?? scene.decoupage?.overlayNote,
       motion: scene.motion,
       motionGraphic: scene.motionGraphic,
+      alternateLayout: scene.alternateLayout,
     };
   });
 

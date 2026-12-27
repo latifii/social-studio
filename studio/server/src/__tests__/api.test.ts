@@ -99,6 +99,21 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       expect(createEpRes.status).toBe(201);
       const ep = ((await createEpRes.json()) as { episode: { id: string } }).episode;
 
+      const repo = started.runtime.ctx.episodesRepo;
+      expect(repo.parsePipelineState({
+        ...repo.getById(ep.id)!,
+        pipelineStateJson: JSON.stringify({ stage: 'idle', failedStage: null, lastError: null }),
+      })).toEqual({ stage: 'idle', active: false });
+
+      const library = await fetch(`${baseUrl}/api/episodes?view=library`, { headers: authHeaders });
+      expect(library.status).toBe(200);
+      expect(await library.json()).toMatchObject({
+        episodes: [{
+          id: ep.id, brandSlug: 'bugezehn', stage: 'idle', hasScript: false,
+          videoUrl: null, coverUrl: null,
+        }],
+      });
+
       const scriptRes = await fetch(`${baseUrl}/api/episodes/${ep.id}/script`, {
         method: 'PUT',
         headers: authHeaders,
@@ -108,10 +123,13 @@ describe('@studio/server Express API, security, and MediaGate', () => {
           segments: [
             { id: 's01', text: 'چرا مغز فریب می‌خورد؟' },
             { id: 's02', text: 'به خاطر خطای مقایسه.' },
+            { id: 's03', text: 'یک نفر، دو قضاوت' },
           ],
           scenes: [
             { id: 'sc01', segmentIds: ['s01'], kind: 'clip', shotKey: 'shot-01' },
             { id: 'sc02', segmentIds: ['s02'], kind: 'still', shotKey: 'shot-02', motion: 'kenburns-in' },
+            { id: 'sc07', segmentIds: ['s03'], kind: 'kinetic-text', onScreenText: 'یک نفر، دو قضاوت',
+              motionGraphic: { variant: 'comparison-split', compareLeft: 'گرم', compareRight: 'سرد' } },
           ],
           cta: 'بفرست برای دوستات',
           caption: 'تست کوتاه',
@@ -141,6 +159,23 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       const put = (endpoint: string, value: unknown) => fetch(endpoint, {
         method: 'PUT', headers: authHeaders, body: JSON.stringify(value),
       });
+      const regenerateMotion = (scene: string) => fetch(url + '/scenes/' + scene + '/regenerate-motion', {
+        method: 'POST', headers: authHeaders,
+      });
+      const original = repo.getById(ep.id)!;
+      expect((await regenerateMotion('sc01')).status).toBe(409);
+      expect((await regenerateMotion('missing')).status).toBe(409);
+      expect((await regenerateMotion('sc07')).status).toBe(200);
+      const updated = repo.getById(ep.id)!;
+      expect(updated.scriptApproved).toBe(true);
+      expect(updated.scriptHash).not.toBe(original.scriptHash);
+      expect(repo.parseScript(updated)!.scenes[2]).toEqual({
+        ...repo.parseScript(original)!.scenes[2], alternateLayout: true,
+      });
+      expect(repo.parsePipelineState(updated).stage).toBe('storyboard');
+      expect((await regenerateMotion('sc07')).status).toBe(200);
+      expect(repo.getById(ep.id)!.scriptHash).toBe(original.scriptHash);
+      expect(started.runtime.ctx.jobsRepo.list(ep.id)).toHaveLength(0);
       const prefs = { videoRate: 19, imageRate: 2, preferences: 'Warm tone', visualStyle: 'blue clay' };
       const memoryUrl = baseUrl + '/api/brands/bugezehn/memory';
       expect((await put(memoryUrl, prefs)).status).toBe(200);
@@ -177,6 +212,7 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       expect(reqMediaData.createdJobs[0].maxCredits).toBe(1_000_000);
       expect(reqMediaData.createdJobs[1].maxCredits).toBe(35);
 
+      expect((await regenerateMotion('sc07')).status).toBe(409);
       const job1Id = reqMediaData.createdJobs[0].job.id;
       const job2Id = reqMediaData.createdJobs[1].job.id;
       const duplicate = await media([video, still]);
@@ -274,6 +310,58 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       expect(switchJson.status.activeFlowAccountLabel).toBe('flow-2');
       expect(switchJson.status.mediaQueuePaused).toBe(false);
       expect(switchJson.resumedJobs).toBe(1);
+
+      // Recover an existing Flow clip after a single-shot review was interrupted.
+      const { ctx } = started.runtime;
+      started.runtime.queue.cancelJob(job2Id);
+      const recovery = ctx.jobsRepo.createJob({
+        episodeId: ep.id, type: 'media_gen', payload: { shot: video },
+      });
+      ctx.jobsRepo.markRunning(recovery.id);
+      ctx.jobsRepo.updateExternalJobId(recovery.id, 'existing-clip');
+      ctx.settingsRepo.set('reviewShot:' + ep.id, video.shotKey);
+      ctx.costLedgerRepo.recordFlow({ brandId: original.brandId, episodeId: ep.id,
+        jobId: recovery.id, provider: 'flow-mcp', accountLabel: 'flow-2', units: 7 });
+      repo.updatePipelineState(ep.id, { active: true, stage: 'media_gen' });
+      started.runtime.queue.recoverOnStartup();
+      const recovered = await fetch(baseUrl + '/api/jobs/' + recovery.id + '/register-media', {
+        method: 'POST', headers: authHeaders, body: JSON.stringify({ filePath: inboxClip }),
+      });
+      expect(recovered.status).toBe(200);
+      expect(ctx.jobsRepo.getById(recovery.id)).toMatchObject({ status: 'done', externalJobId: 'existing-clip' });
+      expect(repo.parsePipelineState(repo.getById(ep.id)!)).toMatchObject({ active: false, stage: 'storyboard' });
+      expect(ctx.costLedgerRepo.flowCosts(ep.id).filter(c => c.jobId === recovery.id))
+        .toEqual([{ jobId: recovery.id, units: 7 }]);
+
+      // Delete episode: cascades DB rows, removes settings, removes files on disk.
+      ctx.settingsRepo.set('limit:' + ep.id, 42);
+      ctx.settingsRepo.set('qa:' + ep.id, { overallStatus: 'pass' });
+      ctx.settingsRepo.set(`storyboard:${ep.id}:shot-01`, { locked: true });
+      const epDirAbs = ctx.storage.resolveKey('brands/bugezehn/episodes/02-media-test');
+      expect(fs.existsSync(epDirAbs)).toBe(true);
+
+      const delRes = await fetch(`${baseUrl}/api/episodes/${ep.id}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      expect(delRes.status).toBe(200);
+      expect(await delRes.json()).toEqual({ ok: true, id: ep.id });
+
+      expect(ctx.episodesRepo.getById(ep.id)).toBeNull();
+      expect(ctx.stepsRepo.listByEpisode(ep.id)).toEqual([]);
+      expect(ctx.artifactsRepo.listCurrentByEpisode(ep.id)).toEqual([]);
+      expect(ctx.jobsRepo.list(ep.id)).toEqual([]);
+      expect(ctx.settingsRepo.get('limit:' + ep.id, null)).toBeNull();
+      expect(ctx.settingsRepo.get('qa:' + ep.id, null)).toBeNull();
+      expect(ctx.settingsRepo.get(`storyboard:${ep.id}:shot-01`, null)).toBeNull();
+      expect(fs.existsSync(epDirAbs)).toBe(false);
+
+      // Deleting a non-existent episode returns 404.
+      const delAgain = await fetch(`${baseUrl}/api/episodes/${ep.id}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      expect(delAgain.status).toBe(404);
     } finally {
       await started.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

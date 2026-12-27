@@ -39,6 +39,7 @@ export const ScriptSceneSchema = z
     overlayBadge: z.string().min(1).optional(),
     motion: StillMotionSchema.optional(),
     motionGraphic: SceneMotionGraphicSchema.optional(),
+    alternateLayout: z.boolean().optional(),
     decoupage: SceneDecoupageSchema.optional(),
   })
   .superRefine((scene, ctx) => {

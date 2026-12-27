@@ -2,6 +2,7 @@ import {
   BrandProfile,
   CharacterSuggestion,
   CharacterSuggestionSchema,
+  CoverProps,
   CoverSuggestion,
   CoverSuggestionSchema,
   EpisodeBrief,
@@ -67,10 +68,29 @@ export interface ScriptReviseParams {
   feedback: string;
 }
 
+export interface CoverRedesignParams {
+  episodeId?: string;
+  brand: BrandProfile;
+  episodeTitle: string;
+  script?: Script | null;
+  currentCover: CoverProps;
+  existingCharacters?: ExistingCharacterContext[];
+  instructions: string;
+  redesignText: boolean;
+}
+
+export interface CoverRedesignResult {
+  coverSuggestion: CoverSuggestion;
+  provider?: 'gemini-api' | 'agy-cli';
+  conversationId?: string;
+  usage?: AgyTokenUsage;
+}
+
 export interface ScriptGeneratorLike {
   generateFromBrief(params: ScriptGenerateParams): Promise<ScriptGenResult>;
   decoupageFromManualNarration(params: ScriptGenerateParams): Promise<ScriptGenResult>;
   reviseScript(params: ScriptReviseParams): Promise<ScriptGenResult>;
+  redesignCover?(params: CoverRedesignParams): Promise<CoverRedesignResult>;
 }
 
 export interface GeminiScriptGeneratorOptions {
@@ -710,4 +730,136 @@ export class GeminiScriptGenerator implements ScriptGeneratorLike {
       visualMix: params.visualMix,
     });
   }
+
+  public async redesignCover(params: CoverRedesignParams): Promise<CoverRedesignResult> {
+    const promptText = buildCoverRedesignPrompt(params);
+    const raw = await this.callGeminiJson([{ text: promptText }], 0.6);
+    const coverSuggestion = parseCoverRedesignCandidate(raw, params);
+    return {
+      coverSuggestion,
+      provider: 'gemini-api',
+    };
+  }
+}
+
+export const COVER_REDESIGN_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['template', 'headline', 'highlightWords', 'rawImagePrompt'],
+  properties: {
+    template: {
+      type: 'string',
+      enum: ['paper-torn', 'dark-editorial', 'magazine-frame', 'bold-poster'],
+    },
+    headline: { type: 'string' },
+    highlightWords: { type: 'array', items: { type: 'string' } },
+    badgeText: { type: 'string' },
+    episodeLabel: { type: 'string' },
+    rawImagePrompt: { type: 'string' },
+    characters: { type: 'array', items: { type: 'string' } },
+  },
+};
+
+export function buildCoverRedesignPrompt(params: CoverRedesignParams): string {
+  const {
+    brand,
+    episodeTitle,
+    script,
+    currentCover,
+    existingCharacters = [],
+    instructions,
+    redesignText,
+  } = params;
+
+  const narrationPreview = script
+    ? script.segments
+        .map((s) => s.text)
+        .join(' ')
+        .slice(0, 700)
+    : '';
+
+  const textInstruction = redesignText
+    ? [
+        'TEXT REDESIGN MODE: ENABLED.',
+        '- Redesign the Persian cover copy (headline, highlightWords, badgeText, episodeLabel, template) based on the user instructions and episode topic.',
+        '- headline MUST be 2 punchy Persian lines separated by \\n (short line 1, slightly wider line 2).',
+        '- highlightWords MUST contain 1-2 emotional/hook words that appear verbatim in headline.',
+        '- badgeText MUST be a short 1-4 word Persian cognitive/topic label.',
+      ].join('\n')
+    : [
+        'TEXT REDESIGN MODE: DISABLED (KEEP EXISTING TEXT EXACTLY AS-IS).',
+        `- Keep template="${currentCover.template}", headline=${JSON.stringify(currentCover.headline)}, highlightWords=${JSON.stringify(currentCover.highlightWords ?? [])}, badgeText=${JSON.stringify(currentCover.badgeText ?? '')}, episodeLabel=${JSON.stringify(currentCover.episodeLabel ?? '')} UNCHANGED.`,
+        '- Focus 100% of your creativity on crafting an extraordinary new English rawImagePrompt (and characters list) that fulfills the user instructions.',
+      ].join('\n');
+
+  return [
+    'You are an award-winning Instagram Reels Cover Art Director.',
+    'The user is unhappy with the current cover and wants to redesign it according to their instructions.',
+    '',
+    '=== BRAND COVER SYSTEM ===',
+    `Brand: ${brand.identity.name} (${brand.identity.handle})`,
+    `Niche: ${brand.identity.niche}`,
+    `Default Template: ${brand.cover.template}`,
+    `Brand Cover Style Prompt: ${brand.media.coverStylePrompt}`,
+    '',
+    '=== EPISODE CONTEXT ===',
+    `Episode Title: ${episodeTitle}`,
+    script ? `Hook: ${script.hook}` : '',
+    narrationPreview ? `Narration Excerpt: ${narrationPreview}` : '',
+    '',
+    '=== EXISTING BRAND/EPISODE CHARACTERS ===',
+    formatExistingCharacters(existingCharacters),
+    '',
+    '=== CURRENT COVER ===',
+    JSON.stringify(
+      {
+        template: currentCover.template,
+        headline: currentCover.headline,
+        highlightWords: currentCover.highlightWords ?? [],
+        badgeText: currentCover.badgeText ?? '',
+        episodeLabel: currentCover.episodeLabel ?? '',
+        rawImagePrompt: currentCover.rawImagePrompt ?? '',
+        characters: currentCover.characters ?? [],
+      },
+      null,
+      2
+    ),
+    '',
+    '=== USER REDESIGN INSTRUCTIONS ===',
+    instructions.trim(),
+    '',
+    '=== RULES ===',
+    textInstruction,
+    '- rawImagePrompt MUST be in vivid, art-directed English for vertical 9:16 image generation in Google Flow.',
+    '- NEVER include any text, letters, numbers, typography, logos, or watermarks inside rawImagePrompt (Remotion renders all Persian text on top).',
+    '- Respect the cover safe zone: keep the top 40-42% clean/uncluttered for Persian headline typography (especially for paper-torn / warm paper cream background).',
+    '- Set characters to [] unless the user instructions or cover concept clearly calls for 1 specific character from EXISTING CHARACTERS (use their exact flowAssetTitle slug).',
+    '- Return ONLY a valid JSON object matching:',
+    '{"template":"paper-torn|dark-editorial|magazine-frame|bold-poster","headline":"...","highlightWords":["..."],"badgeText":"...","episodeLabel":"...","rawImagePrompt":"...","characters":[]}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function parseCoverRedesignCandidate(
+  raw: unknown,
+  params: CoverRedesignParams
+): CoverSuggestion {
+  const obj =
+    raw && typeof raw === 'object' && 'coverSuggestion' in (raw as Record<string, unknown>)
+      ? (raw as { coverSuggestion: unknown }).coverSuggestion
+      : raw;
+
+  const parsed = CoverSuggestionSchema.parse(obj);
+  if (!params.redesignText) {
+    return {
+      template: params.currentCover.template,
+      headline: params.currentCover.headline,
+      highlightWords: params.currentCover.highlightWords ?? [],
+      badgeText: params.currentCover.badgeText,
+      episodeLabel: params.currentCover.episodeLabel,
+      rawImagePrompt: parsed.rawImagePrompt,
+      characters: parsed.characters,
+    };
+  }
+  return parsed;
 }

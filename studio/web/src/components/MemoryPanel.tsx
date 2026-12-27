@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { studioApi, type BrandMemory } from '../api/client';
 
-const field = 'mt-2 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-400';
+const field = 'mt-2 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-indigo-400';
 
 export function MemoryPanel({ slug }: { slug: string }) {
   const [data, setData] = useState<BrandMemory>();
@@ -30,7 +30,7 @@ export function MemoryPanel({ slug }: { slug: string }) {
     finally { setSaving(false); }
   }
   return <form onSubmit={save} className="mb-6 space-y-4 rounded-2xl border border-slate-700 bg-slate-900 p-5 text-sm text-slate-200">
-    <h3 className="text-lg font-bold text-white">حافظه و اعتبار برند</h3>
+    <h3 className="text-lg font-bold text-slate-100">حافظه و اعتبار برند</h3>
     <p className="text-xs leading-6 text-slate-400">این تنظیمات در تولید و بازنویسی‌های بعدی همین برند، از جمله اپیزودهای قبلی، استفاده می‌شوند.</p>
     <fieldset disabled={saving} className="grid gap-4 sm:grid-cols-2">
       <label>ترجیحات روایت و بازخوردها

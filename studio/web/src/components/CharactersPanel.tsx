@@ -185,7 +185,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/60 p-5" dir="rtl">
+    <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5" dir="rtl">
       {/* Header + Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -193,7 +193,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
             <Users className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-bold text-slate-100">
               کاراکترهای ثابت {episodeId ? '(برند + همین قسمت)' : '(همه قسمت‌های برند)'}
             </h3>
             <p className="text-xs text-slate-400">
@@ -210,7 +210,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               mode === 'ai'
                 ? 'bg-indigo-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -221,8 +221,8 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
             onClick={() => setMode('manual')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               mode === 'manual'
-                ? 'bg-slate-800 text-white shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-slate-800 text-slate-100 shadow'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             <PencilLine className="h-3.5 w-3.5" />
@@ -265,13 +265,13 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
               placeholder="توضیح دلخواه (اختیاری — مثلاً یک راوی جوان با استایل مینیمال و عینک)"
               value={aiHint}
               onChange={(e) => setAiHint(e.target.value)}
-              className="md:col-span-6 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              className="md:col-span-6 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
             />
             {episodeId && (
               <select
                 value={aiScope}
                 onChange={(e) => setAiScope(e.target.value as 'brand' | 'episode')}
-                className="md:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                className="md:col-span-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="episode">فقط همین قسمت</option>
                 <option value="brand">همه قسمت‌های برند</option>
@@ -280,7 +280,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
             <select
               value={aiCount}
               onChange={(e) => setAiCount(Number(e.target.value))}
-              className={`${episodeId ? 'md:col-span-1' : 'md:col-span-2'} rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none`}
+              className={`${episodeId ? 'md:col-span-1' : 'md:col-span-2'} rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none`}
             >
               <option value={1}>۱ نفر</option>
               <option value={2}>۲ نفر</option>
@@ -320,7 +320,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
@@ -332,7 +332,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 onChange={(e) => setFlowAssetTitle(e.target.value)}
                 required
                 dir="ltr"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
             {episodeId ? (
@@ -341,7 +341,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 <select
                   value={scope}
                   onChange={(e) => setScope(e.target.value as 'brand' | 'episode')}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="episode">فقط همین قسمت</option>
                   <option value="brand">همه قسمت‌های برند</option>
@@ -365,7 +365,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 placeholder="Young Iranian woman, 28, dark wavy hair, warm studio light..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <div>
@@ -375,19 +375,19 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 placeholder="Minimalist charcoal blazer over cream t-shirt"
                 value={defaultOutfit}
                 onChange={(e) => setDefaultOutfit(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:border-slate-500 hover:text-white">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:border-slate-500 hover:text-slate-100">
               <Upload className="h-3.5 w-3.5" />
               <span>{manualFile ? `عکس انتخاب‌شده: ${manualFile.name}` : 'آپلود عکس کاراکتر (اختیاری)'}</span>
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => setManualFile(e.target.files?.[0] ?? null)}
               />
             </label>
@@ -419,7 +419,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
           {items.map((c) => {
             const isBusy = busyCharId === c.id;
             const imgUrl = c.referenceImageKey
-              ? `${buildMediaUrl(c.referenceImageKey, mediaNonce)}&t=${imgBust}`
+              ? `${buildMediaUrl(c.referenceImageKey, mediaNonce)}?t=${imgBust}`
               : null;
 
             return (
@@ -452,7 +452,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <h4 className="truncate text-sm font-bold text-white">{c.name}</h4>
+                      <h4 className="truncate text-sm font-bold text-slate-100">{c.name}</h4>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           c.scope === 'brand'
@@ -497,14 +497,14 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({
                       {c.referenceImageKey ? 'تولید مجدد عکس' : 'ساخت عکس با AI'}
                     </button>
 
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100">
                       <Upload className="h-3 w-3" />
                       آپلود عکس
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         disabled={isBusy}
-                        className="hidden"
+                        className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) void handleUploadImage(c.id, file);

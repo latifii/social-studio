@@ -58,6 +58,12 @@ export class JobsRepository {
     return this.db.select().from(jobs).orderBy(desc(jobs.createdAt)).all();
   }
 
+  public mediaReviewEpisodes(): string[] {
+    return this.db.selectDistinct({ episodeId: jobs.episodeId }).from(jobs)
+      .where(and(eq(jobs.type, 'media_gen'), eq(jobs.status, 'needs_review')))
+      .all().map(row => row.episodeId);
+  }
+
   public listQueued(): JobRow[] {
     return this.db.select().from(jobs).where(eq(jobs.status, 'queued'))
       .orderBy(desc(jobs.priority), asc(jobs.createdAt)).all();

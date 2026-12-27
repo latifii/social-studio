@@ -1,11 +1,12 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import type { CaptionWord } from '@studio/schema';
+import type { CaptionWord, VideoScene } from '@studio/schema';
 import { REEL_LIMITS, captionGroups } from '@studio/schema/quality';
 import { getFontFamily } from './fonts';
 
 export interface CaptionsEngineProps {
   captions: CaptionWord[];
+  scenes: VideoScene[];
   styleType: 'word-highlight' | 'pill' | 'minimal';
   position: 'lower-third' | 'center' | 'upper-third';
   fontName: string;
@@ -20,6 +21,7 @@ export interface CaptionsEngineProps {
  */
 export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
   captions,
+  scenes,
   styleType,
   position,
   fontName,
@@ -48,10 +50,15 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
     config: { damping: 18, stiffness: 280, mass: 0.55 },
   });
 
+  // Match Sequence boundaries exactly, including captions spanning cuts.
+  const centerOnFootage = position === 'center' && !scenes.some(scene =>
+    (scene.kind === 'title-card' || scene.kind === 'kinetic-text') &&
+    frame >= Math.round((scene.startMs / 1000) * fps) &&
+    frame < Math.round((scene.endMs / 1000) * fps));
   const posStyle: React.CSSProperties =
     position === 'upper-third'
       ? { top: REEL_LIMITS.top + 24 }
-      : position === 'center'
+      : centerOnFootage
         ? { top: '46%' }
         : { bottom: 1920 - REEL_LIMITS.bottom + 24 };
 

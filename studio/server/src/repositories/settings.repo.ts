@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { StudioDb } from '../db/client.js';
 import { settings } from '../db/schema.js';
 
@@ -20,5 +20,13 @@ export class SettingsRepository {
         set: { valueJson: JSON.stringify(value) },
       })
       .run();
+  }
+
+  public delete(key: string): void {
+    this.db.delete(settings).where(eq(settings.key, key)).run();
+  }
+
+  public deleteByPrefix(prefix: string): void {
+    this.db.delete(settings).where(like(settings.key, `${prefix}%`)).run();
   }
 }

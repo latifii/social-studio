@@ -35,7 +35,8 @@ export function Storyboard({ detail, refresh, regenerate }: {
     .map(shot => ({ scene: undefined, timing: undefined, shot, narration: '' }))];
   const row = items[index] ?? items[0];
   if (!row || (!shots.length && pipelineState.stage !== 'storyboard')) return null;
-  const { shot, timing } = row;
+  const { shot, timing, scene } = row;
+  const motion = scene?.kind === 'kinetic-text' || scene?.kind === 'title-card';
   const key = shot?.shotKey ?? '';
   const current = shot?.versions.find(v => v.current);
   const previous = shot?.versions.filter(v => !v.current) ?? [];
@@ -44,7 +45,7 @@ export function Storyboard({ detail, refresh, regenerate }: {
   const dirty = text.trim() !== shot?.prompt.trim();
   const disabled = busy || pipelineState.active || detail.jobs.some(j => ['queued','running','needs_review'].includes(j.status));
   const ready = shots.every(s => s.versions.some(v => v.current));
-  const start = Math.floor((timing?.startMs ?? 0) * 0.03);
+  const start = Math.round((timing?.startMs ?? 0) * 0.03);
   const frames = Math.max(30, Math.ceil((video?.durationMs ?? 0) * 0.03));
   async function run(task: () => Promise<unknown>, success: string) {
     setBusy(true);
@@ -78,7 +79,7 @@ export function Storyboard({ detail, refresh, regenerate }: {
   return <section dir="rtl" className="min-w-0 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100">
     <header className="flex flex-wrap items-center justify-between gap-3 p-4">
       <div>
-        <h3 className="font-bold text-white">استوری‌بورد</h3>
+        <h3 className="font-bold text-slate-100">استوری‌بورد</h3>
         <p className="mt-1 text-xs text-slate-400">{fa(scenes.length)} صحنه · {fa(shots.reduce((sum,s) => sum + s.credits, 0))} اعتبار ثبت‌شده</p>
       </div>
       <button type="button" className={action + ' bg-emerald-700 text-white'}
@@ -104,11 +105,11 @@ export function Storyboard({ detail, refresh, regenerate }: {
         {other ? <div className="grid grid-cols-2 gap-2 text-center text-xs">
           <div>فعلی<Media file={current}/></div><div>قبلی<Media file={other}/></div>
         </div> : video && timing && start < frames - 1 ? <div dir="ltr" className="mx-auto max-w-[255px] overflow-hidden rounded-xl bg-black">
-          <Player key={row.scene?.id + ':' + current?.id + ':' + start}
+          <Player key={[scene?.id, current?.id, start, scene?.alternateLayout].join(':')}
             component={video.format === 'ListicleReel' ? ListicleReel : ExplainerReel}
             inputProps={video} durationInFrames={frames} compositionWidth={1080} compositionHeight={1920}
             fps={30} controls initialFrame={start} inFrame={start}
-            outFrame={Math.min(frames - 1, Math.max(start + 1, Math.ceil(timing.endMs * 0.03) - 1))}
+            outFrame={Math.min(frames - 1, Math.max(start + 1, Math.round(timing.endMs * 0.03) - 1))}
             style={{ width: '100%', aspectRatio: '9/16' }}/>
         </div> : <Media file={current}/>}
         {timing && <p className="mt-2 text-center text-xs text-slate-400">
@@ -121,11 +122,22 @@ export function Storyboard({ detail, refresh, regenerate }: {
           {shot && <span className="text-xs text-slate-400">{fa(shot.credits)} اعتبار برای این شات</span>}
         </div>
         {row.narration && <p className="text-sm leading-7 text-slate-200">{row.narration}</p>}
+        {motion && <div className="space-y-2">
+          <button type="button" className={action + ' bg-indigo-600 text-white'} disabled={disabled}
+            onClick={() => run(() => studioApi.regenerateMotion(id, scene.id),
+              scene.alternateLayout ? 'طرح اولیه برگشت.' : 'طرح جدید ذخیره شد.')}>
+            <RotateCcw size={14}/> بازتولید موشن گرافیک
+          </button>
+          <p className="text-xs leading-6 text-slate-400">
+            {scene.alternateLayout ? 'با کلیک دوباره به طرح اولیه برمی‌گردید.' : 'طرح صحنه عوض می‌شود و متن و نریشن حفظ می‌شوند.'}
+            {' '}بدون مصرف اعتبار Flow
+          </p>
+        </div>}
         {shot && <>
           <label className="block text-xs text-slate-400">پرامپت تولید رسانه
             <textarea dir="auto" rows={5} value={text} disabled={disabled || shot.locked}
               onChange={e => setDrafts({ ...drafts, [key]: e.target.value })}
-              className="mt-2 block w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm leading-6 text-white"/>
+              className="mt-2 block w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm leading-6 text-slate-100"/>
           </label>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={action} disabled={disabled || shot.locked || !dirty || !text.trim()}

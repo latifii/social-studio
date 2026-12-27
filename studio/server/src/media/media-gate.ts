@@ -1,5 +1,5 @@
 import { balance, BudgetError, checkBudget, estimateShot, memory, withMemory } from '../services/brand-memory.js';
-import { shotControl } from '../services/storyboard.js';
+import { markReview, shotControl } from '../services/storyboard.js';
 import path from 'node:path';
 import {
   Shot,
@@ -388,14 +388,15 @@ export class MediaGate {
       job.accountLabel ||
       this.getFlowStatus().activeFlowAccountLabel;
 
-    this.ctx.costLedgerRepo.record({
+    // A direct Flow submission may already have a ledger entry.
+    const priorCost = this.ctx.costLedgerRepo.flowCosts(episode.id).find(c => c.jobId === job.id);
+    this.ctx.costLedgerRepo.recordFlow({
       brandId: brand.id,
       episodeId: episode.id,
       jobId: job.id,
       provider: job.provider ?? 'flow-mcp',
       accountLabel: effectiveAccount,
-      unitType: 'flow_credits',
-      units: input.creditsSpent ?? 0,
+      units: input.creditsSpent ?? priorCost?.units ?? 0,
     });
 
     if (input.externalJobId) {
@@ -411,6 +412,13 @@ export class MediaGate {
       this.ctx.stepsRepo.markStep(episode.id, 'assets', 'done', null, null);
     }
 
+    // A recovered single-shot request has no live pipeline waiter to return
+    // the episode to its storyboard after registration.
+    if (job.status === 'needs_review' &&
+        this.ctx.settingsRepo.get<string | null>('reviewShot:' + episode.id, null) === shotKey &&
+        !this.ctx.jobsRepo.list(episode.id).some(j => ['queued', 'running', 'needs_review'].includes(j.status))) {
+      markReview(this.ctx, episode.id, shotKey);
+    }
     this.ctx.eventBus?.emit({ type: 'job:updated', job: doneJob });
     this.ctx.eventBus?.emit({ type: 'episode:updated', episodeId: episode.id, step: 'assets' });
 

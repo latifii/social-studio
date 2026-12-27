@@ -10,9 +10,11 @@ import multer from 'multer';
 import { characters } from '../db/schema.js';
 import {
   CaptionWordSchema,
+  CoverProps,
   DynamicCoverInputProps,
   EpisodeAudioConfigSchema,
   EpisodeBriefSchema,
+  Shot,
   VideoProps,
   VisualMix,
   buildVideoProps,
@@ -79,6 +81,26 @@ export function createEpisodesRouter(
       }
 
       const allBrands = ctx.brandsRepo.listAll();
+      if (req.query.view === 'library') {
+        const episodes = allBrands.flatMap((brand) =>
+          ctx.episodesRepo.listByBrand(brand.id).map((ep) => {
+            const outputs = ctx.artifactsRepo.listCurrentByEpisode(ep.id);
+            const cover = outputs.find(a => a.step === 'cover');
+            const video = outputs.find(a => a.step === 'video');
+            const state = ctx.episodesRepo.parsePipelineState(ep);
+            return {
+              id: ep.id, title: ep.title, brandSlug: brand.slug, episodeNumber: ep.episodeNumber,
+              updatedAt: ep.updatedAt, publishedAt: ep.publishedAt,
+              stage: state.stage, active: state.active, hasScript: !!ep.scriptJson,
+              coverUrl: cover ? toMediaUrl(cover.storageKey) + '?v=' + cover.id : null,
+              videoUrl: video ? toMediaUrl(video.storageKey) + '?v=' + video.id : null,
+              durationMs: video?.durationMs ?? null,
+            };
+          })
+        );
+        res.json({ episodes });
+        return;
+      }
       const all = allBrands.flatMap((b) =>
         ctx.episodesRepo.listByBrand(b.id).map((ep) => ({
           ...ep,
@@ -106,6 +128,40 @@ export function createEpisodesRouter(
       const ep = ctx.episodesRepo.createEpisode(body);
       eventBus.emit({ type: 'episode:updated', episodeId: ep.id });
       res.status(201).json({ episode: ep });
+    })
+  );
+
+  router.delete(
+    '/episodes/:id',
+    asyncRoute(async (req, res) => {
+      const id = getParamString(req.params.id);
+      const episode = ctx.episodesRepo.getById(id);
+      if (!episode) {
+        res.status(404).json({ error: `Episode "${id}" not found` });
+        return;
+      }
+
+      const pipelineState = ctx.episodesRepo.parsePipelineState(episode);
+      const hasActiveJobs = ctx.jobsRepo
+        .list(id)
+        .some((j) => j.status === 'queued' || j.status === 'running' || j.status === 'needs_review');
+      if (pipelineState.active || hasActiveJobs) {
+        try {
+          runtime.pipeline.cancel(id);
+        } catch {
+          // Continue with deletion even if cancel reports no active run.
+        }
+      }
+
+      try {
+        await runtime.aiProviderManager.resetSessions(id);
+      } catch {
+        // Ignore AI session cleanup failures.
+      }
+
+      await ctx.episodesRepo.deleteEpisode(id);
+      eventBus.emit({ type: 'episode:updated', episodeId: id });
+      res.json({ ok: true, id });
     })
   );
 
@@ -226,6 +282,7 @@ export function createEpisodesRouter(
         previewCoverProps,
         qaReport: latestQa(ctx, id),
         previewVideoProps,
+        googleDriveUpload: runtime.googleDrive.getEpisodeUpload(id),
       });
     })
   );
@@ -723,6 +780,17 @@ export function createEpisodesRouter(
     res.status(202).json({ pipelineState: runtime.pipeline.renderStoryboard(getParamString(req.params.id)) });
   }));
 
+  router.post('/episodes/:id/scenes/:sceneId/regenerate-motion', asyncRoute((req, res) => {
+    const id = getParamString(req.params.id);
+    const sceneId = getParamString(req.params.sceneId);
+    const key = 'motion:' + sceneId;
+    assertEditable(ctx, id, key);
+    const alternateLayout = ctx.episodesRepo.toggleMotionLayout(id, sceneId);
+    if (alternateLayout === null) throw new BoardError('صحنهٔ موشن گرافیک پیدا نشد.');
+    markReview(ctx, id, key);
+    res.json({ alternateLayout });
+  }));
+
   router.put('/episodes/:id/shots/:shotKey', asyncRoute(async (req, res) => {
     const id = getParamString(req.params.id);
     const key = getParamString(req.params.shotKey);
@@ -794,6 +862,173 @@ export function createEpisodesRouter(
       const cover = ctx.episodesRepo.saveCoverProps(id, req.body);
       eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'cover' });
       res.json({ cover });
+    })
+  );
+
+  router.post(
+    '/episodes/:id/cover/redesign',
+    asyncRoute(async (req, res) => {
+      const id = getParamString(req.params.id);
+      const episode = ctx.episodesRepo.getById(id);
+      if (!episode) {
+        res.status(404).json({ error: `Episode "${id}" not found` });
+        return;
+      }
+      const brand = ctx.brandsRepo.getByIdAndVersion(episode.brandId, episode.brandVersionId);
+      if (!brand) {
+        res.status(404).json({ error: 'Brand version not found' });
+        return;
+      }
+
+      const body = z
+        .object({
+          instructions: z.string().trim().min(1, 'لطفاً توضیحات بازطراحی کاور را وارد کنید.').max(4000),
+          redesignText: z.boolean().optional().default(false),
+          autoRender: z.boolean().optional().default(true),
+        })
+        .parse(req.body ?? {});
+
+      const existingCover = ctx.episodesRepo.parseCoverProps(episode);
+      const currentCover: CoverProps = existingCover ?? {
+        template: brand.profile.cover.template,
+        headline: episode.title,
+        highlightWords: [],
+        badgeText: brand.profile.identity.name,
+        episodeLabel: `قسمت ${episode.episodeNumber}`,
+        rawImageKey: '',
+      };
+
+      const existingBrandCharacters = runtime.conn.db
+        .select()
+        .from(characters)
+        .where(
+          and(
+            eq(characters.brandId, brand.id),
+            or(isNull(characters.episodeId), eq(characters.episodeId, id))
+          )
+        )
+        .all()
+        .map((c) => ({
+          name: c.name,
+          flowAssetTitle: c.flowAssetTitle,
+          description: c.description,
+        }));
+
+      const script = ctx.episodesRepo.parseScript(episode);
+      const generator = runtime.aiProviderManager.getScriptGenerator();
+      if (!generator.redesignCover) {
+        res.status(501).json({ error: 'موتور هوش مصنوعی فعلی از بازطراحی کاور پشتیبانی نمی‌کند.' });
+        return;
+      }
+
+      const aiRes = await generator.redesignCover({
+        episodeId: id,
+        brand: withMemory(ctx, brand.id, brand.profile),
+        episodeTitle: episode.title,
+        script,
+        currentCover,
+        existingCharacters: existingBrandCharacters,
+        instructions: body.instructions,
+        redesignText: body.redesignText,
+      });
+
+      if (aiRes.provider === 'agy-cli') {
+        if (aiRes.usage?.totalTokens) {
+          ctx.costLedgerRepo.record({
+            brandId: brand.id,
+            episodeId: id,
+            provider: 'agy-cli',
+            unitType: 'agy_tokens',
+            units: aiRes.usage.totalTokens,
+          });
+        }
+        eventBus.emit({
+          type: 'ai:updated',
+          status: await runtime.aiProviderManager.getStatus({ checkLive: false }),
+        });
+      }
+
+      const nextCover = ctx.episodesRepo.saveCoverProps(id, {
+        template: body.redesignText
+          ? (aiRes.coverSuggestion.template ?? currentCover.template)
+          : currentCover.template,
+        headline: body.redesignText ? aiRes.coverSuggestion.headline : currentCover.headline,
+        highlightWords: body.redesignText
+          ? aiRes.coverSuggestion.highlightWords
+          : (currentCover.highlightWords ?? []),
+        badgeText: body.redesignText ? aiRes.coverSuggestion.badgeText : currentCover.badgeText,
+        episodeLabel: body.redesignText
+          ? aiRes.coverSuggestion.episodeLabel
+          : currentCover.episodeLabel,
+        rawImageKey: currentCover.rawImageKey,
+        rawImagePrompt: aiRes.coverSuggestion.rawImagePrompt,
+        characters: aiRes.coverSuggestion.characters ?? currentCover.characters,
+      });
+
+      // Match requested characters to Flow 'asset:<slug>' refs
+      const requestedChars = aiRes.coverSuggestion.characters ?? [];
+      const refAssetKeys: string[] = [];
+      for (const reqChar of requestedChars) {
+        const needle = reqChar.replace(/^asset:/i, '').trim().toLowerCase();
+        const found = existingBrandCharacters.find(
+          (c) =>
+            c.flowAssetTitle.trim().toLowerCase() === needle ||
+            c.name.trim().toLowerCase() === needle
+        );
+        if (found) refAssetKeys.push(`asset:${found.flowAssetTitle.trim()}`);
+      }
+
+      const coverShot: Shot = {
+        shotKey: 'cover',
+        type: 'image',
+        prompt: aiRes.coverSuggestion.rawImagePrompt,
+        aspectRatio: '9:16',
+        ...(refAssetKeys.length > 0 ? { referenceAssetKeys: [...new Set(refAssetKeys)].slice(0, 2) } : {}),
+      };
+
+      const existingShots: Shot[] = episode.shotsJson ? JSON.parse(episode.shotsJson) : [];
+      const updatedShots = [
+        ...existingShots.filter((s) => s.shotKey !== 'cover'),
+        coverShot,
+      ];
+
+      const reqRes = await mediaGate.requestMedia(id, updatedShots, {
+        forceShotKeys: ['cover'],
+      });
+      const coverJob = reqRes.createdJobs.find((j) => j.shot.shotKey === 'cover')?.job ?? null;
+
+      eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'cover' });
+
+      if (coverJob && reqRes.mode === 'direct-mcp') {
+        void queue.pump();
+        void queue
+          .waitForJob(coverJob.id)
+          .then(() => {
+            const epNow = ctx.episodesRepo.getById(id);
+            const curCover = epNow ? ctx.episodesRepo.parseCoverProps(epNow) : null;
+            const coverAsset = ctx.artifactsRepo.getCurrent(id, 'assets', 'cover');
+            if (curCover && coverAsset && ctx.storage.exists(coverAsset.storageKey)) {
+              ctx.episodesRepo.saveCoverProps(id, {
+                ...curCover,
+                rawImageKey: coverAsset.storageKey,
+              });
+              eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'cover' });
+              if (body.autoRender) {
+                queue.enqueue({ episodeId: id, type: 'render_cover', force: true });
+              }
+            }
+          })
+          .catch(() => undefined);
+      }
+
+      res.status(202).json({
+        cover: nextCover,
+        coverSuggestion: aiRes.coverSuggestion,
+        mediaJobId: coverJob?.id ?? null,
+        mode: reqRes.mode,
+        autoRender: body.autoRender,
+        provider: aiRes.provider ?? 'gemini-api',
+      });
     })
   );
 

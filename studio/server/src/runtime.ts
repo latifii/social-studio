@@ -15,6 +15,7 @@ import {
   SettingsRepository,
   StepsRepository,
 } from './repositories/index.js';
+import { GoogleDriveService } from './services/google-drive.service.js';
 import { PipelineService } from './services/pipeline.service.js';
 
 export interface StudioRuntime {
@@ -26,6 +27,7 @@ export interface StudioRuntime {
   flowMcpManager: FlowMcpManager;
   aiProviderManager: AiProviderManager;
   scriptGenerator: GeminiScriptGenerator;
+  googleDrive: GoogleDriveService;
   pipeline: PipelineService;
   eventBus: StudioEventBus;
   close: () => Promise<void>;
@@ -48,6 +50,7 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
   const flowMcpManager = new FlowMcpManager(settingsRepo);
   const scriptGenerator = new GeminiScriptGenerator();
   const aiProviderManager = new AiProviderManager(settingsRepo, scriptGenerator);
+  const googleDrive = new GoogleDriveService(settingsRepo);
 
   const ctx: StudioContext = {
     paths,
@@ -79,6 +82,7 @@ export function createStudioRuntime(overrides?: Partial<StudioPaths>): StudioRun
     flowMcpManager,
     aiProviderManager,
     scriptGenerator,
+    googleDrive,
     pipeline,
     eventBus,
     close: async () => {

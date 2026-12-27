@@ -223,6 +223,8 @@ const ListicleSceneBody: React.FC<{
         displayFont: props.brand.displayFont,
         bodyFont: props.brand.bodyFont,
         motionPreset: props.brand.motionPreset,
+        upperCaptions: props.brand.captions.position === 'upper-third',
+        alternateLayout: scene.alternateLayout,
       }}
     />
   );
@@ -301,6 +303,7 @@ export const ListicleReel: React.FC<VideoProps> = (props) => {
 
       <CaptionsEngine
         captions={props.captions}
+        scenes={props.scenes}
         styleType={props.brand.captions.style}
         position={props.brand.captions.position}
         fontName={props.brand.captions.font}

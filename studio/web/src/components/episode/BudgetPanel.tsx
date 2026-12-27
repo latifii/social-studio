@@ -39,7 +39,7 @@ export function BudgetPanel({ id, revision }: { id: string; revision?: string })
   }
   return <section className="space-y-3 rounded-2xl border border-slate-700 bg-slate-900 p-5 text-sm text-slate-200">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="font-bold text-white">اعتبار Flow این اپیزود</h3>
+      <h3 className="font-bold text-slate-100">اعتبار Flow این اپیزود</h3>
       <span>برآورد ساخت رسانه‌ها <b className="mr-2 text-lg text-indigo-200">{fa(estimate)} اعتبار</b></span>
     </div>
     <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-300">
@@ -63,7 +63,7 @@ export function BudgetPanel({ id, revision }: { id: string; revision?: string })
       <label className="flex items-center gap-2">سقف کل اپیزود
         <input type="number" dir="ltr" min={0} step={1} max={1000000} placeholder="نامحدود" value={value}
           onChange={e => { setDraft(e.target.value); notify('برای اعمال تغییر، سقف را ذخیره کنید.'); }}
-          className="w-28 rounded-lg border border-slate-600 bg-slate-950 p-2 text-white"/>
+          className="w-28 rounded-lg border border-slate-600 bg-slate-950 p-2 text-slate-100"/>
       </label>
       <button type="button" disabled={saving || !valid || draft === undefined} onClick={save}
         className="rounded-lg bg-indigo-600 px-4 py-2 font-bold text-white disabled:opacity-40">ذخیره سقف</button>

@@ -110,6 +110,18 @@ describe('@studio/server', () => {
       expect(rec.needsReview).toBe(1);
       expect(rt.ctx.jobsRepo.getById(jRender.id)?.status).toBe('queued');
       expect(rt.ctx.jobsRepo.getById(jMedia.id)?.status).toBe('needs_review');
+      // Even if an earlier restart flagged the job, the stale pipeline must
+      // stop spinning. Recovery must not submit or retry external media.
+      rt.ctx.episodesRepo.updatePipelineState(ep.id, { active: true, stage: 'media_gen' });
+      rt.ctx.stepsRepo.markStep(ep.id, 'assets', 'running', null);
+      const pump = vi.spyOn(rt.queue, 'pump').mockResolvedValue(undefined);
+      rt.queue.recoverOnStartup();
+      rt.queue.recoverOnStartup();
+      pump.mockRestore();
+      expect(rt.ctx.episodesRepo.parsePipelineState(rt.ctx.episodesRepo.getById(ep.id)!))
+        .toMatchObject({ active: false, stage: 'failed', failedStage: 'media_gen' });
+      expect(rt.ctx.stepsRepo.listByEpisode(ep.id).find(s => s.step === 'assets')?.status).toBe('failed');
+      expect(rt.ctx.jobsRepo.getById(jMedia.id)?.status).toBe('needs_review');
       const urgent = rt.ctx.jobsRepo.createJob({ episodeId: ep.id, type: 'align', priority: 2 });
       await expect(rt.queue.runStandalone({ episodeId: ep.id, type: 'tts', force: false }))
         .rejects.toThrow('Cannot run TTS without a saved script');

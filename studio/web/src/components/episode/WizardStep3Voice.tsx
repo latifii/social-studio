@@ -85,11 +85,11 @@ export const WizardStep3Voice: React.FC<{
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="flex flex-wrap items-center gap-3">
           <div>
-            <h3 className="text-lg font-bold text-white">
-              قدم ۳ — استودیوی صدا و تست شنیداری (دروازه ۲)
+            <h3 className="text-lg font-bold text-slate-100">
+              تنظیم و پیش‌شنوی صدا
             </h3>
             <p className="text-xs text-slate-400">
               گوینده، سرعت و لحن مخصوص این قسمت را تنظیم کنید، بشنوید و هر بار خواستید بازتولید کنید.
@@ -107,7 +107,7 @@ export const WizardStep3Voice: React.FC<{
           )}
           {aiMode === 'agy' && (
             <span className="rounded-full border border-indigo-700/60 bg-indigo-950/70 px-3 py-1 text-[11px] text-indigo-200">
-              تولید صدا (TTS) همچنان از Gemini API انجام می‌شود
+              موتور صدا Gemini API
             </span>
           )}
         </div>
@@ -120,7 +120,7 @@ export const WizardStep3Voice: React.FC<{
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               audioConfig.source === 'tts'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-300 hover:text-slate-100'
             }`}
           >
             <Mic className="h-3.5 w-3.5" />
@@ -132,7 +132,7 @@ export const WizardStep3Voice: React.FC<{
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               audioConfig.source === 'human'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-300 hover:text-slate-100'
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -144,12 +144,12 @@ export const WizardStep3Voice: React.FC<{
       {!scriptApproved && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-700 bg-amber-950/60 px-4 py-3 text-xs text-amber-200">
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-          ابتدا در قدم ۲ سناریو را تأیید کنید (دروازه ۱) تا دروازهٔ ساخت خودکار باز شود.
+          برای ساخت خودکار، ابتدا سناریو را در مرحلهٔ قبل تأیید کنید.
         </div>
       )}
 
       {audioConfig.source === 'tts' ? (
-        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* Voice Selector */}
             <div>
@@ -164,7 +164,7 @@ export const WizardStep3Voice: React.FC<{
                       onChangeAudioConfig({ ...audioConfig, voice: e.target.value });
                     }
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
                 >
                   {VOICE_OPTIONS.map((v) => (
                     <option key={v} value={v}>
@@ -179,7 +179,7 @@ export const WizardStep3Voice: React.FC<{
                   value={effectiveVoice}
                   onChange={(e) => onChangeAudioConfig({ ...audioConfig, voice: e.target.value })}
                   placeholder="نام گوینده"
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
                 />
               </div>
             </div>
@@ -188,7 +188,7 @@ export const WizardStep3Voice: React.FC<{
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-300">
-                  سرعت گفتار (`tempo`)
+                  سرعت گفتار
                 </label>
                 <span className="font-mono text-xs font-bold text-indigo-300" dir="ltr">
                   {effectiveTempo.toFixed(2)}x
@@ -216,7 +216,7 @@ export const WizardStep3Voice: React.FC<{
           {/* Tone Presets */}
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-300">
-              لحن و حال‌وهوای صدا (`tonePreset`)
+              لحن و حال‌وهوای صدا
             </label>
             <div className="flex flex-wrap gap-2">
               {TONE_PRESETS.map((tp) => (
@@ -232,7 +232,7 @@ export const WizardStep3Voice: React.FC<{
                   }
                   className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                     audioConfig.tonePreset === tp.id
-                      ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                      ? 'border-indigo-500 bg-indigo-950 text-indigo-100'
                       : 'border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
@@ -244,7 +244,7 @@ export const WizardStep3Voice: React.FC<{
                 onClick={() => onChangeAudioConfig({ ...audioConfig, tonePreset: 'custom' })}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   audioConfig.tonePreset === 'custom'
-                    ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                    ? 'border-indigo-500 bg-indigo-950 text-indigo-100'
                     : 'border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800'
                 }`}
               >
@@ -258,7 +258,7 @@ export const WizardStep3Voice: React.FC<{
                 onChangeAudioConfig({ ...audioConfig, stylePrompt: e.target.value })
               }
               placeholder="توضیح دقیق لحن گوینده (مثلاً: با مکث کوتاه بعد از سؤال اول، لحن صمیمی و شفاف)..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-white"
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100"
             />
           </div>
 
@@ -282,9 +282,9 @@ export const WizardStep3Voice: React.FC<{
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div>
-            <div className="text-sm font-bold text-white">آپلود ضبط صدای انسانی</div>
+            <div className="text-sm font-bold text-slate-100">آپلود ضبط صدای انسانی</div>
             <p className="text-xs text-slate-400">
               فایل `.wav`، `.mp3` یا `.m4a` خود را آپلود کنید؛ سرور آن را خودکار به `-14 LUFS` نرمال‌سازی می‌کند.
             </p>
@@ -300,7 +300,7 @@ export const WizardStep3Voice: React.FC<{
                 if (f) onUploadHumanAudio(f);
                 e.target.value = '';
               }}
-              className="hidden"
+              className="sr-only"
             />
           </label>
         </div>
@@ -330,18 +330,18 @@ export const WizardStep3Voice: React.FC<{
       )}
 
       {/* Minor Narration Editing (Gate-preserving) */}
-      <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="text-sm font-bold text-white">ویرایش جزئی متن نریشن</h4>
+            <h4 className="text-sm font-bold text-slate-100">ویرایش جزئی متن نریشن</h4>
             <p className="text-[11px] text-slate-400">
-              تغییر عبارت‌ها بدون تغییر تعداد بخش‌ها، دروازه ۱ و دکوپاژ را حفظ می‌کند. برای افزودن یا حذف صحنه به قدم ۲ برگردید.
+              تا وقتی تعداد بخش‌ها ثابت بماند، تأیید سناریو و دکوپاژ حفظ می‌شود. برای افزودن یا حذف صحنه به قدم ۲ برگردید.
             </p>
           </div>
           <button
             type="button"
             onClick={onSaveMinorNarration}
-            className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+            className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
           >
             ذخیره متن نریشن
           </button>
@@ -357,7 +357,7 @@ export const WizardStep3Voice: React.FC<{
                 type="text"
                 value={seg.text}
                 onChange={(e) => onChangeSegmentText(idx, e.target.value)}
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
               />
             </div>
           ))}
@@ -388,7 +388,7 @@ export const WizardStep3Voice: React.FC<{
           <ShieldCheck className="h-5 w-5" />
           {busyApprove
             ? 'در حال شروع خط تولید...'
-            : 'صدا عالیه! تأیید و شروع ساخت خودکار ریلز (دروازه ۲)'}
+            : 'تأیید صدا و شروع ساخت خودکار ریلز'}
         </button>
       </div>
     </div>

@@ -120,6 +120,19 @@ export class JobQueue {
 
   public recoverOnStartup() {
     const result = this.ctx.jobsRepo.recoverInterruptedOnStartup();
+    // The pipeline waiter lived in the previous process. Include jobs already
+    // marked for review on a previous restart, without submitting them again.
+    for (const id of this.ctx.jobsRepo.mediaReviewEpisodes()) {
+      const ep = this.ctx.episodesRepo.getById(id);
+      if (!ep) continue;
+      const state = this.ctx.episodesRepo.parsePipelineState(ep);
+      if (!state.active || state.stage !== 'media_gen') continue;
+      const lastError = 'سرور هنگام ساخت مدیا دوباره راه‌اندازی شد. پیش از ادامه، خروجی سفارش را در Flow بررسی کنید.';
+      this.ctx.stepsRepo.markStep(id, 'assets', 'failed', null, lastError);
+      this.ctx.episodesRepo.updatePipelineState(id, {
+        ...state, active: false, stage: 'failed', failedStage: 'media_gen', lastError,
+      });
+    }
     void this.pump();
     return result;
   }

@@ -82,11 +82,11 @@ export const WizardStep2Review: React.FC<{
   return (
     <div className="space-y-6">
       {/* Header & Gate 1 Status */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="flex flex-wrap items-center gap-3">
           <div>
-            <h3 className="text-lg font-bold text-white">
-              قدم ۲ — بازبینی سناریو، دکوپاژ و کاور (دروازه ۱)
+            <h3 className="text-lg font-bold text-slate-100">
+              بازبینی سناریو و کاور
             </h3>
             <p className="text-xs text-slate-400">
               متن نریشن، دکوپاژ سکانس‌ها و مشخصات کاور را مستقیم ویرایش کنید یا به AI دستور اصلاح بدهید.
@@ -95,7 +95,7 @@ export const WizardStep2Review: React.FC<{
           {scriptApproved ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-700 bg-emerald-950 px-3 py-1 text-xs font-semibold text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              دروازه ۱ تأیید شد
+              سناریو تأیید شد
             </span>
           ) : (
             <span className="rounded-full border border-amber-700 bg-amber-950 px-3 py-1 text-xs font-semibold text-amber-300">
@@ -108,7 +108,7 @@ export const WizardStep2Review: React.FC<{
           <button
             type="button"
             onClick={() => void onSaveDraft()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-700"
           >
             <Save className="h-3.5 w-3.5" />
             ذخیره پیش‌نویس
@@ -119,7 +119,7 @@ export const WizardStep2Review: React.FC<{
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
           >
             <ShieldCheck className="h-4 w-4" />
-            تأیید سناریو و رفتن به استودیوی صدا (دروازه ۱)
+            تأیید و رفتن به استودیوی صدا
           </button>
         </div>
       </div>
@@ -144,7 +144,7 @@ export const WizardStep2Review: React.FC<{
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           placeholder="دستور اصلاحی به AI (مثلاً: هوک تندتر شود، سکانس ۲ عکس شود و تیتر کاور کوتاه‌تر شود)"
-          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
         <button
           type="submit"
@@ -164,14 +164,14 @@ export const WizardStep2Review: React.FC<{
       </form>
 
       {/* Title, Hook, Format */}
-      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs text-slate-400">عنوان قسمت</label>
           <input
             type="text"
             value={script.title}
             onChange={(e) => onChangeScript({ ...script, title: e.target.value })}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           />
         </div>
         <div>
@@ -180,7 +180,7 @@ export const WizardStep2Review: React.FC<{
             type="text"
             value={script.hook}
             onChange={(e) => onChangeScript({ ...script, hook: e.target.value })}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           />
         </div>
         <div>
@@ -188,7 +188,7 @@ export const WizardStep2Review: React.FC<{
           <select
             value={formatId}
             onChange={(e) => onChangeFormat(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
           >
             <option value="ExplainerReel">ExplainerReel (توضیحی)</option>
             <option value="ListicleReel">ListicleReel (شماره‌دار لیستی)</option>
@@ -214,7 +214,7 @@ export const WizardStep2Review: React.FC<{
           return (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-sm font-bold text-white">
+                <h4 className="text-sm font-bold text-slate-100">
                   کارت‌های سکانس و دکوپاژ ({script.scenes.length} سکانس)
                 </h4>
                 <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-300">
@@ -270,7 +270,7 @@ export const WizardStep2Review: React.FC<{
           return (
             <div
               key={sc.id}
-              className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+              className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -297,7 +297,7 @@ export const WizardStep2Review: React.FC<{
                       };
                       onChangeScript({ ...script, scenes: next });
                     }}
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100"
                   >
                     <option value="clip">clip (ویدیو AI)</option>
                     <option value="still">still (عکس AI)</option>
@@ -316,7 +316,7 @@ export const WizardStep2Review: React.FC<{
                         onChangeScript({ ...script, scenes: next });
                       }}
                       placeholder="shot-01"
-                      className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-white"
+                      className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-100"
                     />
                   ) : (
                     <input
@@ -328,7 +328,7 @@ export const WizardStep2Review: React.FC<{
                         onChangeScript({ ...script, scenes: next });
                       }}
                       placeholder="متن فارسی روی تصویر"
-                      className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                      className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100"
                     />
                   )}
 
@@ -340,7 +340,7 @@ export const WizardStep2Review: React.FC<{
                         next[scIdx] = { ...sc, motion: e.target.value as StillMotion };
                         onChangeScript({ ...script, scenes: next });
                       }}
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100"
                     >
                       <option value="kenburns-in">kenburns-in (زوم به داخل)</option>
                       <option value="kenburns-out">kenburns-out (زوم به بیرون)</option>
@@ -396,7 +396,7 @@ export const WizardStep2Review: React.FC<{
                           nextSegs[segIdx] = { ...seg, text: e.target.value };
                           onChangeScript({ ...script, segments: nextSegs });
                         }}
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white"
+                        className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
                       />
                     </div>
                   );
@@ -424,7 +424,7 @@ export const WizardStep2Review: React.FC<{
                       onChangeScript({ ...script, scenes: next });
                     }}
                     placeholder="اتاق کار گرم با نور میز..."
-                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
                   />
                 </div>
                 <div>
@@ -446,7 +446,7 @@ export const WizardStep2Review: React.FC<{
                       onChangeScript({ ...script, scenes: next });
                     }}
                     placeholder="نمای بسته با حرکت آهسته به جلو"
-                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
                   />
                 </div>
                 <div className="md:col-span-2">
@@ -468,7 +468,7 @@ export const WizardStep2Review: React.FC<{
                       onChangeScript({ ...script, scenes: next });
                     }}
                     placeholder="توضیح حرکت و کنش صحنه"
-                    className="w-full resize-y rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs leading-relaxed text-white"
+                    className="w-full resize-y rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs leading-relaxed text-slate-100"
                   />
                 </div>
                 {(sc.kind === 'clip' || sc.kind === 'still') && (
@@ -500,7 +500,7 @@ export const WizardStep2Review: React.FC<{
                           onChangeScript({ ...script, scenes: next });
                         }}
                         placeholder="مثلاً char_sara (برای صحنه بدون کاراکتر خالی بگذارید)"
-                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
                       />
                     </div>
                     <div>
@@ -519,7 +519,7 @@ export const WizardStep2Review: React.FC<{
                           onChangeScript({ ...script, scenes: next });
                         }}
                         placeholder="مثلاً: تلهٔ مقایسه یا ۱۵ میلیون ← ۲ میلیون"
-                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
                       />
                     </div>
                     <div className="md:col-span-2">
@@ -545,7 +545,7 @@ export const WizardStep2Review: React.FC<{
                           onChangeScript({ ...script, scenes: next });
                         }}
                         placeholder="English prompt for Flow (no text on screen)..."
-                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white"
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100"
                       />
                     </div>
                   </>
@@ -557,11 +557,11 @@ export const WizardStep2Review: React.FC<{
       </div>
 
       {/* Cover Suggestion Editor */}
-      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <ImageIcon className="h-4 w-4 text-indigo-400" />
-            <h4 className="text-sm font-bold text-white">پیشنهاد کاور (رندر خودکار پس از دروازه ۲)</h4>
+            <h4 className="text-sm font-bold text-slate-100">پیشنهاد کاور (رندر پس از تأیید صدا)</h4>
           </div>
           <button
             type="button"
@@ -583,7 +583,7 @@ export const WizardStep2Review: React.FC<{
                   template: e.target.value as CoverTemplateId,
                 })
               }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
             >
               <option value="paper-torn">paper-torn</option>
               <option value="dark-editorial">dark-editorial</option>
@@ -605,7 +605,7 @@ export const WizardStep2Review: React.FC<{
                     .filter(Boolean),
                 })
               }
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
             />
           </div>
           <div>
@@ -614,17 +614,17 @@ export const WizardStep2Review: React.FC<{
               rows={2}
               value={coverProps.headline}
               onChange={(e) => onChangeCoverProps({ ...coverProps, headline: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">متن نشان (`badgeText`)</label>
+              <label className="mb-1 block text-xs text-slate-400">متن نشان</label>
               <input
                 type="text"
                 value={coverProps.badgeText ?? ''}
                 onChange={(e) => onChangeCoverProps({ ...coverProps, badgeText: e.target.value })}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
               />
             </div>
             <div>
@@ -633,7 +633,7 @@ export const WizardStep2Review: React.FC<{
                 type="text"
                 value={coverProps.episodeLabel ?? ''}
                 onChange={(e) => onChangeCoverProps({ ...coverProps, episodeLabel: e.target.value })}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
               />
             </div>
           </div>
@@ -649,21 +649,21 @@ export const WizardStep2Review: React.FC<{
                 onChangeCoverProps({ ...coverProps, rawImagePrompt: e.target.value })
               }
               placeholder="English raw cover prompt, clean upper 42%, no text..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100"
             />
           </div>
         </div>
       </div>
 
       {/* CTA, Caption, Hashtags */}
-      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:grid-cols-3">
         <div>
           <label className="mb-1 block text-xs text-slate-400">CTA پایانی</label>
           <input
             type="text"
             value={script.cta}
             onChange={(e) => onChangeScript({ ...script, cta: e.target.value })}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
           />
         </div>
         <div>
@@ -672,7 +672,7 @@ export const WizardStep2Review: React.FC<{
             rows={2}
             value={script.caption}
             onChange={(e) => onChangeScript({ ...script, caption: e.target.value })}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
           />
         </div>
         <div>
@@ -681,7 +681,7 @@ export const WizardStep2Review: React.FC<{
             rows={2}
             value={hashtagsText}
             onChange={(e) => onChangeHashtagsText(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
           />
         </div>
       </div>

@@ -8,6 +8,10 @@ import { createCharactersRouter } from './routes/characters.routes.js';
 import { createEpisodesRouter } from './routes/episodes.routes.js';
 import { createEventsRouter } from './routes/events.routes.js';
 import { createFlowRouter } from './routes/flow.routes.js';
+import {
+  createGoogleDriveCallbackRouter,
+  createGoogleDriveRouter,
+} from './routes/google-drive.routes.js';
 import { createJobsRouter } from './routes/jobs.routes.js';
 import { createReportsRouter } from './routes/reports.routes.js';
 import { createStorageRouter } from './routes/storage.routes.js';
@@ -72,7 +76,9 @@ export function createExpressApp(runtime: StudioRuntime, options: AppOptions = {
   });
 
   // 4. Nonce-protected range-capable media storage route (for Remotion Player)
+  //    and state-protected Google Drive OAuth2 browser callback
   app.use('/api', createStorageRouter(runtime.paths.dataDir, session));
+  app.use('/api', createGoogleDriveCallbackRouter(runtime));
 
   // 5. All other /api/* routes require Startup Bearer Token
   const apiRouter = express.Router();
@@ -84,6 +90,7 @@ export function createExpressApp(runtime: StudioRuntime, options: AppOptions = {
   apiRouter.use(createJobsRouter(runtime));
   apiRouter.use(createFlowRouter(runtime));
   apiRouter.use(createAiRouter(runtime));
+  apiRouter.use(createGoogleDriveRouter(runtime, getPort));
   apiRouter.use(createReportsRouter(runtime));
   app.use('/api', apiRouter);
 

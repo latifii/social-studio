@@ -8,6 +8,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import type { SceneMotionGraphic, VideoScene } from '@studio/schema';
+import { REEL_LIMITS } from '@studio/schema/quality';
 import { getFontFamily } from './fonts';
 
 interface MotionTheme {
@@ -19,6 +20,45 @@ interface MotionTheme {
   displayFont: string;
   bodyFont: string;
   motionPreset?: string;
+  upperCaptions: boolean;
+  alternateLayout?: boolean;
+}
+
+// Keep the full-bleed backdrop independent of the text area. Reserve two
+// caption lines plus padding and entrance travel, even between caption groups.
+function MotionContent({ theme, inset, gap, children }: {
+  theme: MotionTheme;
+  inset: number;
+  gap?: number;
+  children: React.ReactNode;
+}) {
+  const top = theme.upperCaptions ? REEL_LIMITS.top + 236 : 400;
+  const bottom = REEL_LIMITS.bottom - (theme.upperCaptions ? 64 : 216);
+  const content = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = content.current;
+    if (!el) return;
+    // Measure before transforms so player zoom and spring animations don't
+    // change the fit. Recalculate when local fonts finish loading.
+    const fit = () => {
+      const scale = Math.min(1, (bottom - top) / Math.max(1, el.offsetHeight));
+      el.style.transform = 'scale(' + scale + ')';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [top, bottom]);
+
+  return (
+    <div style={{ position: 'absolute', top, height: bottom - top, left: inset, right: inset,
+      display: 'flex', alignItems: 'center', direction: 'rtl' }}>
+      <div ref={content} style={{ width: '100%', minWidth: 0, display: 'flex',
+        flexDirection: 'column', alignItems: 'center', gap, overflowWrap: 'anywhere' }}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function hexLuminance(hex: string): number {
@@ -237,14 +277,7 @@ const KineticSlamScene: React.FC<{
         accentSecondary={theme.accentSecondary}
       />
 
-      <AbsoluteFill
-        style={{
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '0 78px',
-          direction: 'rtl',
-        }}
-      >
+      <MotionContent theme={theme} inset={78}>
         <div
           style={{
             width: '100%',
@@ -315,7 +348,7 @@ const KineticSlamScene: React.FC<{
             </div>
           )}
         </div>
-      </AbsoluteFill>
+      </MotionContent>
     </AbsoluteFill>
   );
 };
@@ -351,14 +384,7 @@ const VoxPaperScene: React.FC<{
     <AbsoluteFill style={{ opacity: exitOpacity }}>
       <EditorialBackdrop bg={theme.bg} accent={accentRed} accentSecondary={theme.accent} variant="vox" />
 
-      <AbsoluteFill
-        style={{
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '0 72px',
-          direction: 'rtl',
-        }}
-      >
+      <MotionContent theme={theme} inset={72}>
         <div
           style={{
             position: 'relative',
@@ -432,7 +458,7 @@ const VoxPaperScene: React.FC<{
             {theme.handle}
           </div>
         </div>
-      </AbsoluteFill>
+      </MotionContent>
     </AbsoluteFill>
   );
 };
@@ -458,6 +484,7 @@ const ComparisonSplitScene: React.FC<{
     extrapolateRight: 'clamp',
   });
 
+  const sideBySide = theme.alternateLayout;
   const leftLabel = mg.compareLeft || 'گزینه اول';
   const rightLabel = mg.compareRight || 'گزینه دوم';
   const lightBrand = isLightColor(theme.bg);
@@ -474,15 +501,7 @@ const ComparisonSplitScene: React.FC<{
         accentSecondary={theme.accentSecondary}
       />
 
-      <AbsoluteFill
-        style={{
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '0 64px',
-          gap: 36,
-          direction: 'rtl',
-        }}
-      >
+      <MotionContent theme={theme} inset={64} gap={28}>
         <div
           style={{
             fontFamily: getFontFamily(theme.displayFont),
@@ -501,8 +520,8 @@ const ComparisonSplitScene: React.FC<{
           style={{
             width: '100%',
             display: 'flex',
-            flexDirection: 'column',
-            gap: 24,
+            flexDirection: sideBySide ? 'row' : 'column',
+            gap: sideBySide ? 14 : 18,
             alignItems: 'center',
           }}
         >
@@ -510,7 +529,11 @@ const ComparisonSplitScene: React.FC<{
           <div
             style={{
               width: '100%',
-              padding: '36px 40px',
+              boxSizing: 'border-box',
+              flex: sideBySide ? '1 1 0' : undefined,
+              minWidth: 0,
+              lineHeight: 1.35,
+              padding: sideBySide ? '40px 18px' : '26px 36px',
               borderRadius: 28,
               backgroundColor: lightBrand ? 'rgba(255, 252, 245, 0.92)' : 'rgba(20, 24, 36, 0.86)',
               border: lightBrand
@@ -518,7 +541,7 @@ const ComparisonSplitScene: React.FC<{
                 : '2px solid rgba(255,255,255,0.16)',
               textAlign: 'center',
               fontFamily: getFontFamily(theme.displayFont),
-              fontSize: 56,
+              fontSize: sideBySide ? 46 : 54,
               fontWeight: 800,
               color: card1TextColor,
               transform: `translateX(${interpolate(leftIn, [0, 1], [80, 0])}px)`,
@@ -534,6 +557,7 @@ const ComparisonSplitScene: React.FC<{
           {/* Animated VS / Arrow Divider */}
           <div
             style={{
+              flexShrink: 0,
               width: 82,
               height: 82,
               borderRadius: 999,
@@ -556,7 +580,11 @@ const ComparisonSplitScene: React.FC<{
           <div
             style={{
               width: '100%',
-              padding: '40px 42px',
+              boxSizing: 'border-box',
+              flex: sideBySide ? '1 1 0' : undefined,
+              minWidth: 0,
+              lineHeight: 1.35,
+              padding: sideBySide ? '40px 18px' : '28px 36px',
               borderRadius: 28,
               background: lightBrand
                 ? `linear-gradient(135deg, ${theme.accent}1A 0%, rgba(255, 252, 245, 0.96) 100%)`
@@ -564,7 +592,7 @@ const ComparisonSplitScene: React.FC<{
               border: `3px solid ${theme.accent}`,
               textAlign: 'center',
               fontFamily: getFontFamily(theme.displayFont),
-              fontSize: 60,
+              fontSize: sideBySide ? 46 : 56,
               fontWeight: 900,
               color: theme.accent,
               transform: `translateX(${interpolate(rightIn, [0, 1], [-80, 0])}px) scale(${interpolate(rightIn, [0, 1], [0.94, 1])})`,
@@ -577,7 +605,7 @@ const ComparisonSplitScene: React.FC<{
             {rightLabel}
           </div>
         </div>
-      </AbsoluteFill>
+      </MotionContent>
     </AbsoluteFill>
   );
 };
@@ -619,18 +647,12 @@ const StatCounterScene: React.FC<{
         accentSecondary={theme.accentSecondary}
       />
 
-      <AbsoluteFill
-        style={{
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '0 76px',
-          direction: 'rtl',
-        }}
-      >
+      <MotionContent theme={theme} inset={76}>
         <div
           style={{
             width: '100%',
             padding: '58px 48px',
+            flexDirection: theme.alternateLayout ? 'column-reverse' : 'column',
             borderRadius: 36,
             backgroundColor: lightBrand ? 'rgba(255, 252, 245, 0.95)' : 'rgba(14, 18, 28, 0.88)',
             border: `2.5px solid ${theme.accent}`,
@@ -638,7 +660,6 @@ const StatCounterScene: React.FC<{
               ? `0 24px 60px rgba(23,23,26,0.14), 0 0 36px ${theme.accent}1E`
               : `0 26px 68px rgba(0,0,0,0.58), 0 0 44px ${theme.accent}28`,
             display: 'flex',
-            flexDirection: 'column',
             alignItems: 'center',
             gap: 22,
           }}
@@ -705,7 +726,7 @@ const StatCounterScene: React.FC<{
             </div>
           )}
         </div>
-      </AbsoluteFill>
+      </MotionContent>
     </AbsoluteFill>
   );
 };
@@ -747,7 +768,7 @@ export const RichMotionScene: React.FC<{
     );
   }
 
-  if (variant === 'vox-paper') {
+  if ((variant === 'vox-paper') !== !!theme.alternateLayout) {
     return (
       <VoxPaperScene
         text={text}

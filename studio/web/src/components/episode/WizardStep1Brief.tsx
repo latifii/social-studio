@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, Image as ImageIcon, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ChevronDown, Minus, Plus, FileText, Image as ImageIcon, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { AiProviderMode, EpisodeBrief, VisualMix, VisualMixPreset } from '@studio/schema';
 import { buildMediaUrl, studioApi } from '../../api/client';
 
@@ -57,7 +57,7 @@ export const WizardStep1Brief: React.FC<{
           ...brief,
           sourceImageKeys: [...brief.sourceImageKeys, res.storageKey],
         });
-        onInfo('تصویر مرجع به منابع Brief اضافه شد.');
+        onInfo('تصویر مرجع به منابع قسمت اضافه شد.');
       } else {
         if (brief.sourceTexts.length >= 5) {
           onError('حداکثر ۵ متن منبع مجاز است.');
@@ -93,6 +93,14 @@ export const WizardStep1Brief: React.FC<{
     setNoteContent('');
   }
 
+  const tracks = [
+    { field: 'videoCount', label: 'ویدیو', color: '#7650ed' },
+    { field: 'imageCount', label: 'عکس', color: '#16ab99' },
+    { field: 'motionCount', label: 'موشن‌گرافیک', color: '#efac42' },
+  ] as const;
+  const total = tracks.reduce((sum, track) => sum + brief.visualMix[track.field], 0);
+  const sourceCount = brief.sourceTexts.length + brief.sourceImageKeys.length;
+
   function updateMixCounts(patch: Partial<VisualMix>) {
     onChangeBrief({
       ...brief,
@@ -105,13 +113,13 @@ export const WizardStep1Brief: React.FC<{
   }
 
   return (
-    <div className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+    <div className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900 p-6">
       {/* Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h3 className="text-lg font-bold text-white">قدم ۱ — ایده، منابع و ترکیب بصری</h3>
+          <h3 className="text-lg font-bold text-slate-100">ایده و ترکیب صحنه‌ها</h3>
           <p className="text-xs text-slate-400">
-            حالت شروع را انتخاب کنید، منابع متنی/تصویری بدهید و ترکیب صحنه‌ها را تنظیم کنید.
+            موضوع را بنویسید یا با متن آماده شروع کنید.
           </p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1">
@@ -121,11 +129,11 @@ export const WizardStep1Brief: React.FC<{
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               brief.mode === 'ai-brief'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-300 hover:text-slate-100'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            پیشنهاد سناریو با هوش مصنوعی
+            سناریو با هوش مصنوعی
           </button>
           <button
             type="button"
@@ -133,11 +141,11 @@ export const WizardStep1Brief: React.FC<{
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
               brief.mode === 'manual-script'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-300 hover:text-slate-100'
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            سناریو و نریشن خودم را دارم
+            متن آماده دارم
           </button>
         </div>
       </div>
@@ -146,14 +154,14 @@ export const WizardStep1Brief: React.FC<{
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-            عنوان / موضوع قسمت
+            موضوع قسمت
           </label>
           <input
-            type="text"
+            aria-label="موضوع قسمت" type="text"
             value={brief.topic}
             onChange={(e) => onChangeBrief({ ...brief, topic: e.target.value })}
             placeholder="مثلاً: چرا مغز در خریدهای آنلاین فریب می‌خورد؟"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <div>
@@ -161,11 +169,11 @@ export const WizardStep1Brief: React.FC<{
             توضیحات تکمیلی و زاویه دید (اختیاری)
           </label>
           <input
-            type="text"
+            aria-label="توضیحات تکمیلی" type="text"
             value={brief.instructions ?? ''}
             onChange={(e) => onChangeBrief({ ...brief, instructions: e.target.value })}
             placeholder="مثلاً: با یک مثال ملموس از قیمت‌گذاری کافه شروع شود"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
           />
         </div>
       </div>
@@ -176,16 +184,21 @@ export const WizardStep1Brief: React.FC<{
             متن نریشن خودتان (هوش مصنوعی بدون تغییر واژگان شما، روی آن دکوپاژ و کاور می‌سازد)
           </label>
           <textarea
-            rows={5}
+            aria-label="متن نریشن" rows={5}
             value={brief.manualNarration ?? ''}
             onChange={(e) => onChangeBrief({ ...brief, manualNarration: e.target.value })}
             placeholder="متن کامل نریشن فارسی خود را اینجا بنویسید یا پیست کنید..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3.5 text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
           />
         </div>
       )}
 
-      {/* Sources (Text & Images ONLY — NO Video) */}
+      <details className="source-fold">
+        <summary>
+          <FileText size={18} />منابع متنی و تصویری
+          <span>{sourceCount ? sourceCount.toLocaleString('fa-IR') + ' منبع' : 'اختیاری'}</span>
+          <ChevronDown size={18} />
+        </summary>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
           <div className="flex items-center justify-between">
@@ -202,7 +215,7 @@ export const WizardStep1Brief: React.FC<{
                   if (f) void handleFileUpload(f);
                   e.target.value = '';
                 }}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           </div>
@@ -213,14 +226,14 @@ export const WizardStep1Brief: React.FC<{
               value={noteTitle}
               onChange={(e) => setNoteTitle(e.target.value)}
               placeholder="عنوان یادداشت یا مقاله"
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
             />
             <textarea
               rows={3}
               value={noteContent}
               onChange={(e) => setNoteContent(e.target.value)}
               placeholder="متن خلاصه مقاله، آمار یا یادداشت خام..."
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 p-2.5 text-xs text-white"
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 p-2.5 text-xs text-slate-100"
             />
             <button
               type="button"
@@ -249,7 +262,7 @@ export const WizardStep1Brief: React.FC<{
                         sourceTexts: brief.sourceTexts.filter((_, i) => i !== idx),
                       })
                     }
-                    className="text-rose-400 hover:text-rose-300"
+                    aria-label="حذف یادداشت" className="text-rose-400 hover:text-rose-300"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -263,7 +276,7 @@ export const WizardStep1Brief: React.FC<{
           <div className="flex items-center justify-between">
             <div>
               <span className="text-xs font-bold text-slate-200">
-                تصاویر مرجع (حداکثر ۶ تصویر — بدون آپلود ویدیو)
+                تصاویر مرجع (حداکثر ۶ تصویر)
               </span>
               <p className="text-[11px] text-slate-500">فقط PNG، JPG یا WEBP</p>
             </div>
@@ -279,7 +292,7 @@ export const WizardStep1Brief: React.FC<{
                   if (f) void handleFileUpload(f);
                   e.target.value = '';
                 }}
-                className="hidden"
+                className="sr-only"
               />
             </label>
           </div>
@@ -304,7 +317,7 @@ export const WizardStep1Brief: React.FC<{
                         sourceImageKeys: brief.sourceImageKeys.filter((k) => k !== key),
                       })
                     }
-                    className="absolute top-1 left-1 rounded bg-slate-950/80 p-1 text-rose-400 hover:text-rose-300"
+                    aria-label="حذف تصویر" className="absolute top-1 left-1 rounded bg-slate-950/80 p-1 text-rose-400 hover:text-rose-300"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -319,14 +332,16 @@ export const WizardStep1Brief: React.FC<{
         </div>
       </div>
 
+      </details>
+
       {/* Visual Mix Configurator */}
       <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-bold text-white">تنظیم‌کنندهٔ ترکیب بصری (`VisualMix`)</span>
+          <span className="text-sm font-bold text-slate-100">ترکیب صحنه‌ها</span>
           <span className="text-xs text-slate-400">
             جمع کل صحنه‌ها:{' '}
             <strong className="text-indigo-300">
-              {brief.visualMix.videoCount + brief.visualMix.imageCount + brief.visualMix.motionCount}
+              {total.toLocaleString('fa-IR')}
             </strong>
           </span>
         </div>
@@ -334,7 +349,7 @@ export const WizardStep1Brief: React.FC<{
         <div className="flex flex-wrap gap-2">
           {VISUAL_MIX_PRESETS.map((p) => (
             <button
-              key={p.id}
+              key={p.id} aria-pressed={brief.visualMix.preset === p.id}
               type="button"
               onClick={() =>
                 onChangeBrief({
@@ -344,7 +359,7 @@ export const WizardStep1Brief: React.FC<{
               }
               className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                 brief.visualMix.preset === p.id
-                  ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                  ? 'border-indigo-500 bg-indigo-950 text-indigo-100'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
               }`}
             >
@@ -361,7 +376,7 @@ export const WizardStep1Brief: React.FC<{
             }
             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               brief.visualMix.preset === 'custom'
-                ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                ? 'border-indigo-500 bg-indigo-950 text-indigo-100'
                 : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
             }`}
           >
@@ -369,49 +384,25 @@ export const WizardStep1Brief: React.FC<{
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">تعداد ویدیو (`clip`)</label>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={brief.visualMix.videoCount}
-              onChange={(e) =>
-                updateMixCounts({ videoCount: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">تعداد عکس (`still`)</label>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={brief.visualMix.imageCount}
-              onChange={(e) =>
-                updateMixCounts({ imageCount: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">
-              تعداد موشن‌گرافیک (`kinetic-text` / `title-card`)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={brief.visualMix.motionCount}
-              onChange={(e) =>
-                updateMixCounts({ motionCount: Math.max(0, Number(e.target.value) || 0) })
-              }
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
-          </div>
+        <div className="track-counts">
+          {tracks.map(({ field, label, color }) => {
+            const count = brief.visualMix[field];
+            const change = (n: number) => updateMixCounts({ [field]: Math.max(0, Math.min(20, Math.trunc(n))) });
+            return <div key={field}>
+              <label htmlFor={field}><i style={{ background: color }} />{label}</label>
+              <div dir="ltr">
+                <button aria-label={'کاهش تعداد ' + label} disabled={!count} onClick={() => change(count - 1)}><Minus /></button>
+                <input id={field} type="number" min={0} max={20} value={count}
+                  onChange={e => change(Number(e.target.value) || 0)} />
+                <button aria-label={'افزایش تعداد ' + label} disabled={count >= 20} onClick={() => change(count + 1)}><Plus /></button>
+              </div>
+            </div>;
+          })}
         </div>
+        {total ? <div className="mix-strip" aria-hidden="true">
+          {tracks.map(({ field, color }) => brief.visualMix[field] > 0 &&
+            <span key={field} style={{ flex: brief.visualMix[field], background: color }} />)}
+        </div> : <p className="alert" role="alert">حداقل یک صحنه انتخاب کنید.</p>}
       </div>
 
       {/* Primary Generate CTA */}
@@ -425,7 +416,7 @@ export const WizardStep1Brief: React.FC<{
         <button
           type="button"
           onClick={onSaveAndGenerate}
-          disabled={busy || !brief.topic.trim()}
+          disabled={busy || uploading || !brief.topic.trim() || !total || (brief.mode === 'manual-script' && !brief.manualNarration?.trim())}
           className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-50 ${
             aiMode === 'agy'
               ? 'bg-emerald-600 shadow-emerald-900/30 hover:bg-emerald-500'

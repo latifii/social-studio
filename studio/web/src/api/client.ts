@@ -155,6 +155,21 @@ export type FlowBudget = {
   cached: string[];
 };
 
+export interface LibraryEpisode {
+  id: string;
+  title: string;
+  brandSlug: string;
+  episodeNumber: number;
+  updatedAt: string;
+  publishedAt: string | null;
+  stage: PipelineState['stage'];
+  active: boolean;
+  hasScript: boolean;
+  coverUrl: string | null;
+  videoUrl: string | null;
+  durationMs: number | null;
+}
+
 export interface EpisodeDetailResponse {
   episode: {
     id: string;
@@ -188,6 +203,33 @@ export interface EpisodeDetailResponse {
   previewCoverProps: DynamicCoverInputProps | null;
   previewVideoProps: VideoProps | null;
   qaReport: QaReportResponse | null;
+  googleDriveUpload?: GoogleDriveEpisodeUpload | null;
+}
+
+export interface GoogleDriveStatus {
+  configured: boolean;
+  connected: boolean;
+  accountEmail: string | null;
+  folderId: string;
+  clientIdMasked: string;
+  hasClientSecret: boolean;
+  redirectUri: string;
+}
+
+export interface GoogleDriveUploadedFile {
+  name: string;
+  fileId: string;
+  webViewLink: string;
+}
+
+export interface GoogleDriveEpisodeUpload {
+  episodeId: string;
+  uploadedAt: string;
+  folderId: string;
+  folderName: string;
+  folderUrl: string;
+  accountEmail: string | null;
+  files: GoogleDriveUploadedFile[];
 }
 
 export interface QaReportResponse {
@@ -331,6 +373,8 @@ export const studioApi = {
       `/api/brands/${encodeURIComponent(slug)}/references/${encodeURIComponent(filename)}`
     ),
 
+  library: () => apiRequest<{ episodes: LibraryEpisode[] }>('GET', '/api/episodes?view=library'),
+
   listEpisodes: (brandSlug?: string) =>
     apiRequest<{
       episodes: Array<{
@@ -347,6 +391,9 @@ export const studioApi = {
 
   createEpisode: (payload: { brandSlug: string; title: string; slug?: string }) =>
     apiRequest<{ episode: { id: string; slug: string } }>('POST', '/api/episodes', payload),
+
+  deleteEpisode: (id: string) =>
+    apiRequest<{ ok: boolean; id: string }>('DELETE', `/api/episodes/${encodeURIComponent(id)}`),
 
   getEpisode: (id: string) =>
     apiRequest<EpisodeDetailResponse>('GET', `/api/episodes/${encodeURIComponent(id)}`),
@@ -432,6 +479,11 @@ export const studioApi = {
   renderBoard: (id: string) =>
     apiRequest<{ pipelineState: PipelineState }>('POST', `/api/episodes/${encodeURIComponent(id)}/storyboard/render`),
 
+  regenerateMotion: (id: string, sceneId: string) =>
+    apiRequest<{ alternateLayout: boolean }>(
+      'POST', `/api/episodes/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/regenerate-motion`
+    ),
+
   regenerateShot: (id: string, shotKey: string) =>
     apiRequest<{ pipelineState: PipelineState; shotKey: string }>(
       'POST',
@@ -490,6 +542,19 @@ export const studioApi = {
       type,
       force,
     }),
+
+  redesignCover: (
+    id: string,
+    payload: { instructions: string; redesignText?: boolean; autoRender?: boolean }
+  ) =>
+    apiRequest<{
+      cover: CoverProps;
+      coverSuggestion: CoverSuggestion;
+      mediaJobId: string | null;
+      mode: 'direct-mcp' | 'agent-bridge';
+      autoRender: boolean;
+      provider: string;
+    }>('POST', `/api/episodes/${encodeURIComponent(id)}/cover/redesign`, payload),
 
   runQa: (id: string) =>
     apiRequest<QaReportResponse>('GET', `/api/episodes/${encodeURIComponent(id)}/qa`),
@@ -561,6 +626,27 @@ export const studioApi = {
       'POST',
       '/api/ai/sessions/reset',
       episodeId ? { episodeId } : {}
+    ),
+
+  getGoogleDriveStatus: () =>
+    apiRequest<GoogleDriveStatus>('GET', '/api/google-drive/status'),
+
+  saveGoogleDriveConfig: (payload: {
+    clientId?: string;
+    clientSecret?: string;
+    folderId?: string;
+  }) => apiRequest<GoogleDriveStatus>('PUT', '/api/google-drive/config', payload),
+
+  getGoogleDriveAuthUrl: () =>
+    apiRequest<{ authUrl: string; redirectUri: string }>('POST', '/api/google-drive/auth-url'),
+
+  disconnectGoogleDrive: () =>
+    apiRequest<GoogleDriveStatus>('POST', '/api/google-drive/disconnect'),
+
+  uploadEpisodeToGoogleDrive: (id: string) =>
+    apiRequest<{ upload: GoogleDriveEpisodeUpload }>(
+      'POST',
+      `/api/episodes/${encodeURIComponent(id)}/google-drive/upload`
     ),
 };
 

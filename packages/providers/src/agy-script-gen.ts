@@ -4,17 +4,22 @@ import path from 'node:path';
 import type { BrandProfile, VisualMix } from '@studio/schema';
 import type { AgyRunResult, AgySessionManager, AgyTokenUsage } from './agy-cli.js';
 import {
+  COVER_REDESIGN_JSON_SCHEMA,
+  CoverRedesignParams,
+  CoverRedesignResult,
   SCRIPT_GEN_JSON_SCHEMA,
   ScriptGenResult,
   ScriptGenSourceImage,
   ScriptGenerateParams,
   ScriptGeneratorLike,
   ScriptReviseParams,
+  buildCoverRedesignPrompt,
   buildGenerateFromBriefPrompt,
   buildManualNarrationPrompt,
   buildRepairPrompt,
   buildReviseScriptPrompt,
   extractJsonObject,
+  parseCoverRedesignCandidate,
   validateScriptCandidate,
 } from './script-gen.js';
 
@@ -221,5 +226,21 @@ export class AgyScriptGenerator implements ScriptGeneratorLike {
       brand: params.brand,
       visualMix: params.visualMix,
     });
+  }
+
+  public async redesignCover(params: CoverRedesignParams): Promise<CoverRedesignResult> {
+    const prompt = buildCoverRedesignPrompt(params);
+    const res = await this.sessionManager.runScoped(params.episodeId, {
+      prompt: `${AGY_AGENT_PREAMBLE}\n\n${prompt}`,
+      jsonSchema: COVER_REDESIGN_JSON_SCHEMA,
+    });
+    const raw = parseAgyJson(res);
+    const coverSuggestion = parseCoverRedesignCandidate(raw, params);
+    return {
+      coverSuggestion,
+      provider: 'agy-cli',
+      conversationId: res.conversationId,
+      usage: res.usage,
+    };
   }
 }

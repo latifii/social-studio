@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  CloudUpload,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   Film,
   Loader2,
@@ -127,6 +129,24 @@ export const WizardStep4Pipeline: React.FC<{
   );
   const [resumingFlow, setResumingFlow] = useState(false);
   const [previewMode, setPreviewMode] = useState<'live' | 'rendered'>('live');
+  const [driveUploading, setDriveUploading] = useState(false);
+  const [localDriveUpload, setLocalDriveUpload] = useState(detail.googleDriveUpload ?? null);
+
+  const driveUpload = localDriveUpload ?? detail.googleDriveUpload ?? null;
+
+  async function handleUploadToDrive() {
+    setDriveUploading(true);
+    try {
+      const res = await studioApi.uploadEpisodeToGoogleDrive(detail.episode.id);
+      setLocalDriveUpload(res.upload);
+      onInfo(`ریلز با موفقیت در پوشه «${res.upload.folderName}» در Google Drive آپلود شد.`);
+      onRefresh();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDriveUploading(false);
+    }
+  }
 
   const videoInputProps = useMemo(() => {
     if (!detail.previewVideoProps) return null;
@@ -197,11 +217,11 @@ export const WizardStep4Pipeline: React.FC<{
       <BudgetPanel key={detail.episode.id} id={detail.episode.id}
         revision={[pipelineState.stage, ...detail.artifacts.map(a => a.id), ...detail.jobs.slice(0, 5).map(j => j.status)].join(':')} />
       {/* Live 6-Stage Pipeline Bar */}
-      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-white">
-              قدم ۴ — خط تولید خودکار و تحویل نهایی
+            <h3 className="text-lg font-bold text-slate-100">
+              ساخت خودکار و تحویل نهایی
             </h3>
             <p className="text-xs text-slate-400">
               تطبیق تایم‌کد، ساخت شات‌ها و تصویر خام کاور در Flow، رندر Remotion، QA و ساخت بستهٔ ZIP.
@@ -228,7 +248,7 @@ export const WizardStep4Pipeline: React.FC<{
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  ادامه از جای خطا (حفظ فایل‌های ساخته‌شده)
+                  ادامه با فایل‌های موجود
                 </button>
                 <button
                   type="button"
@@ -237,7 +257,7 @@ export const WizardStep4Pipeline: React.FC<{
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  شروع مجدد (با کش)
+                  شروع مجدد
                 </button>
               </>
             ) : (
@@ -255,7 +275,7 @@ export const WizardStep4Pipeline: React.FC<{
         </div>
 
         {/* 6 Stages Visual Stepper */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {PIPELINE_STAGES.map((st, idx) => {
             const isFailedHere =
               pipelineState.stage === 'failed' && pipelineState.failedStage === st.id;
@@ -290,7 +310,7 @@ export const WizardStep4Pipeline: React.FC<{
                 ) : (
                   <span className="h-2 w-2 shrink-0 rounded-full bg-current opacity-50" />
                 )}
-                <span className="truncate">{st.label}</span>
+                <span>{st.label}</span>
               </div>
             );
           })}
@@ -357,13 +377,13 @@ export const WizardStep4Pipeline: React.FC<{
               value={nextAccountLabel}
               onChange={(e) => setNextAccountLabel(e.target.value)}
               placeholder="flow-2"
-              className="w-40 rounded-lg border border-amber-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+              className="w-40 rounded-lg border border-amber-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100"
             />
             <button
               type="button"
               disabled={resumingFlow}
               onClick={() => void handleAccountSwitchedAndResume()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {resumingFlow ? 'در حال ادامه...' : 'اکانت را در کروم عوض کردم، ادامه بده'}
@@ -377,9 +397,9 @@ export const WizardStep4Pipeline: React.FC<{
 
       {/* Live Remotion Previews (Video + Cover) & Timestamps Editor */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="lg:col-span-7 space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="flex items-center gap-1.5 text-sm font-bold text-white">
+            <h4 className="flex items-center gap-1.5 text-sm font-bold text-slate-100">
               <Film className="h-4 w-4 text-indigo-400" />
               پیش‌نمایش زنده Remotion (ویدیو و کاور)
             </h4>
@@ -504,9 +524,9 @@ export const WizardStep4Pipeline: React.FC<{
         </div>
 
         {/* Manual Timestamps Fine-Tuning */}
-        <div className="lg:col-span-5 space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="lg:col-span-5 space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-white">
+            <span className="text-sm font-bold text-slate-100">
               تایم‌کد کلمات ({captionsDraft.length} کلمه)
             </span>
             <button
@@ -540,7 +560,7 @@ export const WizardStep4Pipeline: React.FC<{
                           next[idx] = { ...w, text: e.target.value };
                           onChangeCaptionsDraft(next);
                         }}
-                        className="w-full rounded bg-slate-900 px-2 py-1 text-white"
+                        className="w-full rounded bg-slate-900 px-2 py-1 text-slate-100"
                       />
                     </td>
                     <td className="p-1.5">
@@ -552,7 +572,7 @@ export const WizardStep4Pipeline: React.FC<{
                           next[idx] = { ...w, startMs: Number(e.target.value) || 0 };
                           onChangeCaptionsDraft(next);
                         }}
-                        className="w-16 rounded bg-slate-900 px-2 py-1 text-white"
+                        className="w-16 rounded bg-slate-900 px-2 py-1 text-slate-100"
                       />
                     </td>
                     <td className="p-1.5">
@@ -564,7 +584,7 @@ export const WizardStep4Pipeline: React.FC<{
                           next[idx] = { ...w, endMs: Number(e.target.value) || 0 };
                           onChangeCaptionsDraft(next);
                         }}
-                        className="w-16 rounded bg-slate-900 px-2 py-1 text-white"
+                        className="w-16 rounded bg-slate-900 px-2 py-1 text-slate-100"
                       />
                     </td>
                     <td className="p-1.5 font-mono text-slate-400" dir="ltr">
@@ -580,9 +600,9 @@ export const WizardStep4Pipeline: React.FC<{
 
       {/* QA Report + Export Bundle + Manual Publish */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-6 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="lg:col-span-6 space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-            <h4 className="flex items-center gap-2 text-sm font-bold text-white">
+            <h4 className="flex items-center gap-2 text-sm font-bold text-slate-100">
               <ClipboardCheck className="h-4 w-4 text-emerald-400" />
               کنترل کیفیت خودکار (QA با FFmpeg)
             </h4>
@@ -643,9 +663,9 @@ export const WizardStep4Pipeline: React.FC<{
           )}
         </div>
 
-        <div className="lg:col-span-6 space-y-5 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="lg:col-span-6 space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-            <h4 className="flex items-center gap-2 text-sm font-bold text-white">
+            <h4 className="flex items-center gap-2 text-sm font-bold text-slate-100">
               <Package className="h-4 w-4 text-indigo-400" />
               بستهٔ خروجی آمادهٔ آپلود و ثبت انتشار
             </h4>
@@ -704,7 +724,40 @@ export const WizardStep4Pipeline: React.FC<{
                 caption.txt
               </a>
             )}
+            <button
+              type="button"
+              onClick={() => void handleUploadToDrive()}
+              disabled={driveUploading || pipelineState.active || !renderedVideo || !renderedCover}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
+            >
+              {driveUploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CloudUpload className="h-3.5 w-3.5" />
+              )}
+              {driveUploading ? 'در حال آپلود به Drive...' : 'آپلود به Google Drive'}
+            </button>
           </div>
+
+          {driveUpload && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-800/70 bg-sky-950/30 px-3 py-2 text-xs text-sky-200">
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                <span>
+                  آپلودشده در Google Drive ({new Date(driveUpload.uploadedAt).toLocaleString('fa-IR')})
+                </span>
+              </div>
+              <a
+                href={driveUpload.folderUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-sky-300 hover:underline"
+              >
+                باز کردن پوشه در Drive
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
 
           <form onSubmit={onSavePublish} className="space-y-3 border-t border-slate-800 pt-4">
             <div className="flex items-center justify-between">
@@ -714,7 +767,7 @@ export const WizardStep4Pipeline: React.FC<{
               </span>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-700"
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-100 hover:bg-slate-700"
               >
                 <Save className="h-3 w-3" />
                 ثبت انتشار
@@ -727,7 +780,7 @@ export const WizardStep4Pipeline: React.FC<{
                 dir="ltr"
                 value={publishedAtInput}
                 onChange={(e) => onChangePublishField('publishedAt', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
               />
               <input
                 type="url"
@@ -735,7 +788,7 @@ export const WizardStep4Pipeline: React.FC<{
                 value={postUrlInput}
                 onChange={(e) => onChangePublishField('postUrl', e.target.value)}
                 placeholder="https://www.instagram.com/reel/..."
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
               />
             </div>
 
@@ -746,7 +799,7 @@ export const WizardStep4Pipeline: React.FC<{
                 placeholder="Views"
                 value={viewsInput}
                 onChange={(e) => onChangePublishField('views', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
               />
               <input
                 type="number"
@@ -754,7 +807,7 @@ export const WizardStep4Pipeline: React.FC<{
                 placeholder="Likes"
                 value={likesInput}
                 onChange={(e) => onChangePublishField('likes', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
               />
               <input
                 type="number"
@@ -762,7 +815,7 @@ export const WizardStep4Pipeline: React.FC<{
                 placeholder="Comments"
                 value={commentsInput}
                 onChange={(e) => onChangePublishField('comments', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
               />
               <input
                 type="number"
@@ -770,7 +823,7 @@ export const WizardStep4Pipeline: React.FC<{
                 placeholder="Shares"
                 value={sharesInput}
                 onChange={(e) => onChangePublishField('shares', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
               />
               <input
                 type="number"
@@ -778,7 +831,7 @@ export const WizardStep4Pipeline: React.FC<{
                 placeholder="Saves"
                 value={savesInput}
                 onChange={(e) => onChangePublishField('saves', e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
               />
             </div>
 
@@ -787,7 +840,7 @@ export const WizardStep4Pipeline: React.FC<{
               value={metricsNotes}
               onChange={(e) => onChangePublishField('notes', e.target.value)}
               placeholder="یادداشت تحلیل ۷ روزه..."
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
             />
           </form>
         </div>

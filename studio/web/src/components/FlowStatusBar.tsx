@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AgyEffort, AgySessionStrategy, AiProviderMode } from '@studio/schema';
 import { AiProviderStatus, FlowStatus, studioApi } from '../api/client';
+import { GoogleDriveSettingsPanel } from './GoogleDriveSettingsPanel';
 
 export const FlowStatusBar: React.FC<{
   flowStatus: FlowStatus | null;
@@ -401,7 +402,7 @@ export const FlowStatusBar: React.FC<{
               value={accountLabel}
               onChange={(e) => setAccountLabel(e.target.value)}
               placeholder="مثلاً flow-2"
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
             />
           </div>
           <div>
@@ -411,7 +412,7 @@ export const FlowStatusBar: React.FC<{
               value={creditsInput}
               onChange={(e) => setCreditsInput(e.target.value)}
               placeholder="1000"
-              className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+              className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
             />
           </div>
           <button
@@ -437,7 +438,7 @@ export const FlowStatusBar: React.FC<{
           className="mx-auto mt-2.5 max-w-7xl space-y-3 rounded-xl border border-slate-700 bg-slate-950 p-4"
         >
           <div className="flex items-center justify-between">
-            <div className="text-xs font-bold text-white">
+            <div className="text-xs font-bold text-slate-100">
               پیکربندی مسیر اجرای مستقیم <span className="font-mono text-indigo-300">flow-mcp</span>{' '}
               <span className="font-normal text-slate-400">(منبع فعلی: {mcpSource})</span>
             </div>
@@ -454,7 +455,7 @@ export const FlowStatusBar: React.FC<{
                 value={mcpCommand}
                 onChange={(e) => setMcpCommand(e.target.value)}
                 placeholder="node"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100"
               />
             </div>
             <div>
@@ -465,7 +466,7 @@ export const FlowStatusBar: React.FC<{
                 value={mcpArgsText}
                 onChange={(e) => setMcpArgsText(e.target.value)}
                 placeholder="C:\Users\Hamed\flow-mcp\dist\index.js"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100"
               />
             </div>
           </div>
@@ -496,7 +497,7 @@ export const FlowStatusBar: React.FC<{
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
             <div className="flex flex-wrap items-center gap-2">
               <Terminal className="h-4 w-4 text-emerald-400" />
-              <span className="text-xs font-bold text-white">
+              <span className="text-xs font-bold text-slate-100">
                 تنظیمات اتصال به Antigravity CLI (<span className="font-mono text-emerald-300">agy</span>) و مدیریت سشن‌ها
               </span>
               <span className="rounded-full border border-indigo-700/60 bg-indigo-950/70 px-2.5 py-0.5 text-[11px] text-indigo-200">
@@ -516,7 +517,7 @@ export const FlowStatusBar: React.FC<{
           </div>
 
           {/* CLI Binary & Auth Status */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-slate-400">
                 وضعیت CLI:{' '}
@@ -561,7 +562,7 @@ export const FlowStatusBar: React.FC<{
               </span>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
                 <span>
-                  اجراها: <strong className="text-white">{aiStatus?.sessions.totalRuns ?? 0}</strong>
+                  اجراها: <strong className="text-slate-100">{aiStatus?.sessions.totalRuns ?? 0}</strong>
                 </span>
                 <span>
                   سشن فعال:{' '}
@@ -641,7 +642,7 @@ export const FlowStatusBar: React.FC<{
                     disabled={sessionStrategy !== 'per-episode'}
                     value={maxTurnsPerSession}
                     onChange={(e) => setMaxTurnsPerSession(Number(e.target.value) || 3)}
-                    className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-center text-xs text-white disabled:opacity-40"
+                    className="w-16 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-center text-xs text-slate-100 disabled:opacity-40"
                   />
                 </div>
                 <label className="flex items-center gap-2 text-[11px] text-slate-300">
@@ -674,7 +675,7 @@ export const FlowStatusBar: React.FC<{
                 value={agyBinaryPath}
                 onChange={(e) => setAgyBinaryPath(e.target.value)}
                 placeholder="agy"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100"
               />
             </div>
             <div>
@@ -685,7 +686,7 @@ export const FlowStatusBar: React.FC<{
                 value={agyModel}
                 onChange={(e) => setAgyModel(e.target.value)}
                 placeholder="پیش‌فرض اکانت"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100"
               />
             </div>
             <div>
@@ -693,7 +694,7 @@ export const FlowStatusBar: React.FC<{
               <select
                 value={agyEffort}
                 onChange={(e) => setAgyEffort(e.target.value as AgyEffort)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
               >
                 <option value="">پیش‌فرض</option>
                 <option value="low">low</option>
@@ -711,7 +712,7 @@ export const FlowStatusBar: React.FC<{
                 max={900}
                 value={agyTimeoutSec}
                 onChange={(e) => setAgyTimeoutSec(Number(e.target.value) || 300)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-100"
               />
             </div>
           </div>
@@ -734,6 +735,8 @@ export const FlowStatusBar: React.FC<{
           </div>
         </form>
       )}
+
+      <GoogleDriveSettingsPanel />
     </div>
   );
 };

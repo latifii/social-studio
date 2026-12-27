@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { Check, Plus, Lightbulb, ScrollText, Mic2, Clapperboard, Users, ChevronDown, Trash2 } from 'lucide-react';
 import { CharactersPanel } from '../components/CharactersPanel';
+import { Dialog } from '../components/Dialog';
 import type {
   CaptionWord,
   CoverProps,
@@ -25,12 +26,12 @@ import { WizardStep4Pipeline } from '../components/episode/WizardStep4Pipeline';
 
 type WizardStepId = 1 | 2 | 3 | 4;
 
-const WIZARD_STEPS: Array<{ id: WizardStepId; title: string; subtitle: string }> = [
-  { id: 1, title: '۱. ایده و ترکیب بصری', subtitle: 'Brief و منابع' },
-  { id: 2, title: '۲. سناریو، دکوپاژ و کاور', subtitle: 'دروازه ۱ (تأیید)' },
-  { id: 3, title: '۳. استودیوی صدا', subtitle: 'دروازه ۲ (تأیید)' },
-  { id: 4, title: '۴. ساخت خودکار و تحویل', subtitle: 'Flow، رندر و ZIP' },
-];
+const WIZARD_STEPS = [
+  { id: 1, title: 'ایده و منابع', icon: Lightbulb },
+  { id: 2, title: 'سناریو و کاور', icon: ScrollText },
+  { id: 3, title: 'استودیوی صدا', icon: Mic2 },
+  { id: 4, title: 'ساخت و تحویل', icon: Clapperboard },
+] as const;
 
 function createEmptyBrief(title: string): EpisodeBrief {
   return {
@@ -113,22 +114,18 @@ function detectInitialStep(d: EpisodeDetailResponse): WizardStepId {
 }
 
 export const EpisodeWorkspacePage: React.FC<{
+  episodeId: string;
+  onCreate: (slug: string) => void;
   lastEvent: StudioSseEvent | null;
   flowStatus?: FlowStatus | null;
   aiStatus?: AiProviderStatus | null;
   onOpenCoverStudio: (episodeId: string) => void;
-}> = ({ lastEvent, flowStatus = null, aiStatus = null, onOpenCoverStudio }) => {
-  const [brands, setBrands] = useState<BrandListItem[]>([]);
-  const [brandSlug, setBrandSlug] = useState('');
-  const [episodes, setEpisodes] = useState<
-    Array<{ id: string; title: string; slug: string; episodeNumber: number; scriptApproved: boolean }>
-  >([]);
-  const [selectedEpId, setSelectedEpId] = useState('');
+}> = ({ episodeId: selectedEpId, onCreate, lastEvent, flowStatus = null, aiStatus = null, onOpenCoverStudio }) => {
   const [detail, setDetail] = useState<EpisodeDetailResponse | null>(null);
   const [mediaNonce, setMediaNonce] = useState<string | null>(null);
 
   const [activeStep, setActiveStep] = useState<WizardStepId>(1);
-  const [newEpTitle, setNewEpTitle] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [briefDraft, setBriefDraft] = useState<EpisodeBrief>(createEmptyBrief('قسمت جدید'));
   const [scriptDraft, setScriptDraft] = useState<Script>(createEmptyScript('قسمت جدید'));
@@ -158,29 +155,17 @@ export const EpisodeWorkspacePage: React.FC<{
   const [metricsNotes, setMetricsNotes] = useState('');
 
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     void ensureMediaNonce().then(setMediaNonce).catch(() => undefined);
-    void (async () => {
-      const res = await studioApi.listBrands();
-      setBrands(res.brands);
-      if (res.brands[0]) setBrandSlug(res.brands[0].slug);
-    })();
   }, []);
 
-  async function refreshList(slug: string, selectId?: string) {
-    if (!slug) return;
-    const res = await studioApi.listEpisodes(slug);
-    setEpisodes(res.episodes);
-    const target =
-      selectId ??
-      (res.episodes.some((e) => e.id === selectedEpId) ? selectedEpId : res.episodes[0]?.id ?? '');
-    setSelectedEpId(target);
-  }
-
   useEffect(() => {
-    if (brandSlug) void refreshList(brandSlug);
-  }, [brandSlug]);
+    window.scrollTo(0, 0);
+  }, [activeStep]);
 
   async function refreshDetail(epId: string, resetWizardStep = false) {
     if (!epId) {
@@ -227,12 +212,15 @@ export const EpisodeWorkspacePage: React.FC<{
   }
 
   useEffect(() => {
-    void refreshDetail(selectedEpId, true);
+    void refreshDetail(selectedEpId, true).catch(() => setLoadFailed(true));
   }, [selectedEpId]);
 
   useEffect(() => {
     if (!lastEvent || !selectedEpId) return;
-    if (lastEvent.type === 'episode:updated' && lastEvent.episodeId === selectedEpId) {
+    if (lastEvent.type === 'connected' && detail?.episode.pipelineState.active) {
+      // The server may have recovered interrupted work while SSE was offline.
+      void refreshDetail(selectedEpId, false).catch(() => setLoadFailed(true));
+    } else if (lastEvent.type === 'episode:updated' && lastEvent.episodeId === selectedEpId) {
       void refreshDetail(selectedEpId, false);
     } else if (lastEvent.type === 'job:updated') {
       const job = lastEvent.job as { episodeId?: string } | undefined;
@@ -241,21 +229,6 @@ export const EpisodeWorkspacePage: React.FC<{
       }
     }
   }, [lastEvent, selectedEpId]);
-
-  async function handleCreateEpisode(e: React.FormEvent) {
-    e.preventDefault();
-    if (!brandSlug || !newEpTitle.trim()) return;
-    setMsg(null);
-    try {
-      const res = await studioApi.createEpisode({ brandSlug, title: newEpTitle.trim() });
-      setNewEpTitle('');
-      await refreshList(brandSlug, res.episode.id);
-      setActiveStep(1);
-      setMsg({ type: 'ok', text: `قسمت جدید (${res.episode.slug}) ساخته شد.` });
-    } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
-    }
-  }
 
   function parseHashtags(): string[] {
     return hashtagsText
@@ -336,7 +309,7 @@ export const EpisodeWorkspacePage: React.FC<{
       await studioApi.approveEpisode(selectedEpId);
       await refreshDetail(selectedEpId, false);
       setActiveStep(3);
-      setMsg({ type: 'ok', text: 'دروازه ۱ تأیید شد. به استودیوی صدا خوش آمدید!' });
+      setMsg({ type: 'ok', text: 'سناریو تأیید شد. حالا می‌توانید صدا را تنظیم کنید.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     }
@@ -414,67 +387,62 @@ export const EpisodeWorkspacePage: React.FC<{
     }
   }
 
+  async function handleDeleteEpisode() {
+    if (!detail || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await studioApi.deleteEpisode(detail.episode.id);
+      setConfirmDelete(false);
+      location.hash = 'episodes';
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : String(err));
+      setDeleting(false);
+    }
+  }
+
   const audioArtifact = detail?.artifacts.find((a) => a.step === 'audio');
 
   return (
     <div className="space-y-6">
-      {/* Top Bar: Brand + Episode Selector + Create */}
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">برند</label>
-            <select
-              value={brandSlug}
-              onChange={(e) => setBrandSlug(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              {brands.map((b) => (
-                <option key={b.id} value={b.slug}>
-                  {b.name} ({b.handle})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">قسمت</label>
-            <select
-              value={selectedEpId}
-              onChange={(e) => setSelectedEpId(e.target.value)}
-              className="min-w-56 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            >
-              {episodes.map((ep) => (
-                <option key={ep.id} value={ep.id}>
-                  #{ep.episodeNumber} · {ep.title} ({ep.slug})
-                </option>
-              ))}
-            </select>
-          </div>
+      {!detail && (loadFailed
+        ? <p className="alert" role="alert">قسمت پیدا نشد یا اتصال قطع شده است. <a href="#episodes">بازگشت به قسمت‌ها</a></p>
+        : <p role="status">در حال بارگذاری قسمت…</p>)}
+      {detail && <div className="editor-title">
+        <div>
+          <p>{detail.brand.name} / قسمت {detail.episode.episodeNumber.toLocaleString('fa-IR')}</p>
+          <h2>{detail.episode.title}</h2>
         </div>
-
-        <form onSubmit={handleCreateEpisode} className="flex items-end gap-2">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">عنوان قسمت جدید</label>
-            <input
-              type="text"
-              value={newEpTitle}
-              onChange={(e) => setNewEpTitle(e.target.value)}
-              placeholder="مثلاً اثر لنگر"
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-            />
-          </div>
+        <div className="editor-actions">
           <button
-            type="submit"
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+            type="button"
+            className="ghost-btn danger"
+            onClick={() => { setDeleteError(''); setConfirmDelete(true); }}
           >
-            <Plus className="h-4 w-4" />
-            ساخت قسمت
+            <Trash2 />حذف قسمت
           </button>
-        </form>
-      </div>
+          <button className="primary" onClick={() => onCreate(detail.brand.slug)}><Plus />قسمت جدید</button>
+        </div>
+      </div>}
+      {detail && confirmDelete && (
+        <Dialog title="حذف قسمت" onClose={() => { if (!deleting) setConfirmDelete(false); }}>
+          <div className="confirm-delete">
+            <p>آیا از حذف قسمت <strong>«{detail.episode.title}»</strong> مطمئن هستید؟</p>
+            <p className="confirm-note">سناریو، فایل‌های صوتی، ویدیو، کاور و تمام فایل‌های این قسمت برای همیشه حذف می‌شوند.</p>
+            {deleteError && <p className="alert" role="alert">{deleteError}</p>}
+            <div className="confirm-actions">
+              <button type="button" className="ghost-btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>انصراف</button>
+              <button type="button" className="danger-btn" disabled={deleting} onClick={() => void handleDeleteEpisode()}>
+                <Trash2 />{deleting ? 'در حال حذف…' : 'حذف قسمت'}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
 
       {msg && (
         <div
-          className={`rounded-xl border px-4 py-2.5 text-sm ${
+          role="status" className={`rounded-xl border px-4 py-2.5 text-sm ${
             msg.type === 'ok'
               ? 'border-emerald-700 bg-emerald-950/70 text-emerald-200'
               : 'border-rose-700 bg-rose-950/70 text-rose-200'
@@ -486,37 +454,17 @@ export const EpisodeWorkspacePage: React.FC<{
 
       {detail && (
         <>
-          {/* 4-Step Guided Wizard Stepper */}
-          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-            {WIZARD_STEPS.map((st) => {
-              const isCurrent = activeStep === st.id;
-              const isCompleted =
-                (st.id === 1 && Boolean(detail.episode.script)) ||
-                (st.id === 2 && detail.episode.scriptApproved) ||
-                (st.id === 3 && detail.episode.audioApproved) ||
-                (st.id === 4 && detail.episode.pipelineState.stage === 'done');
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setActiveStep(st.id)}
-                  className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-right transition ${
-                    isCurrent
-                      ? 'border-indigo-500 bg-indigo-950/70 text-white shadow-lg shadow-indigo-950/40'
-                      : isCompleted
-                        ? 'border-emerald-800/70 bg-emerald-950/20 text-emerald-200 hover:bg-emerald-950/40'
-                        : 'border-slate-800 bg-slate-900/50 text-slate-300 hover:bg-slate-800/60'
-                  }`}
-                >
-                  <div>
-                    <div className="text-xs font-bold">{st.title}</div>
-                    <div className="text-[11px] opacity-75">{st.subtitle}</div>
-                  </div>
-                  {isCompleted && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />}
-                </button>
-              );
+          <nav className="steps" aria-label="مراحل ساخت">
+            {WIZARD_STEPS.map(({ id, title, icon: Icon }) => {
+              const done = [!!detail.episode.script, detail.episode.scriptApproved, detail.episode.audioApproved,
+                detail.episode.pipelineState.stage === 'done'][id - 1];
+              return <button key={id} onClick={() => setActiveStep(id)}
+                aria-current={activeStep === id ? 'step' : undefined}>
+                <Icon />{title}
+                {done && <Check className="complete" aria-label="تکمیل شده" />}
+              </button>;
             })}
-          </div>
+          </nav>
 
           {activeStep === 1 && (
             <WizardStep1Brief
@@ -706,13 +654,14 @@ export const EpisodeWorkspacePage: React.FC<{
               onInfo={(text) => setMsg({ type: 'ok', text })}
             />
           )}
-          <div className="mt-6">
+          <details className="characters">
+            <summary><Users />شخصیت‌های این قسمت<ChevronDown /></summary>
             <CharactersPanel
               brandSlug={detail.brand.slug}
               episodeId={detail.episode.id}
               refreshTrigger={detail.episode.script?.title ?? detail.episode.id}
             />
-          </div>
+          </details>
         </>
       )}
     </div>

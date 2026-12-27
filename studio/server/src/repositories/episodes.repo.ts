@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import fs from 'node:fs';
+import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import {
   AsciiSlugSchema,
   CoverProps,
@@ -24,7 +25,7 @@ import {
 } from '@studio/schema';
 import { StorageAdapter } from '@studio/providers';
 import { StudioDb } from '../db/client.js';
-import { episodes } from '../db/schema.js';
+import { characters, episodes, jobs, settings } from '../db/schema.js';
 import { BrandsRepository } from './brands.repo.js';
 import { StepsRepository } from './steps.repo.js';
 
@@ -194,6 +195,22 @@ export class EpisodesRepository {
       estimatedDurationSec: validation.estimatedDurationSec,
       structureChanged: !sameStructure,
     };
+  }
+
+  // Only the presentation changes. The approved narration and media stay valid.
+  public toggleMotionLayout(episodeId: string, sceneId: string): boolean | null {
+    const episode = this.getById(episodeId);
+    const script = episode && this.parseScript(episode);
+    const scene = script?.scenes.find(s => s.id === sceneId);
+    if (!script || !scene || (scene.kind !== 'kinetic-text' && scene.kind !== 'title-card')) return null;
+    if (scene.alternateLayout) delete scene.alternateLayout;
+    else scene.alternateLayout = true;
+    const scriptHash = hashCanonical(script);
+    this.db.update(episodes)
+      .set({ scriptJson: JSON.stringify(script), scriptHash, updatedAt: new Date() })
+      .where(eq(episodes.id, episodeId)).run();
+    this.stepsRepo.markStep(episodeId, 'script', 'done', scriptHash);
+    return !!scene.alternateLayout;
   }
 
   public approveScript(episodeId: string): EpisodeRow {
@@ -404,8 +421,65 @@ export class EpisodesRepository {
   }
 
   public parsePipelineState(episode: EpisodeRow): PipelineState {
-    return episode.pipelineStateJson
-      ? PipelineStateSchema.parse(JSON.parse(episode.pipelineStateJson))
-      : PipelineStateSchema.parse({});
+    // Older episodes stored cleared errors as null instead of omitting the fields.
+    const state = JSON.parse(episode.pipelineStateJson ?? '{}', (key, value) =>
+      (key === 'failedStage' || key === 'lastError') && value === null ? undefined : value
+    );
+    return PipelineStateSchema.parse(state);
+  }
+
+  public async deleteEpisode(episodeId: string): Promise<EpisodeRow | null> {
+    const episode = this.getById(episodeId);
+    if (!episode) return null;
+
+    const brand = this.brandsRepo.getByIdAndVersion(episode.brandId, episode.brandVersionId);
+    const epJobs = this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(eq(jobs.episodeId, episodeId))
+      .all();
+    const epCharacters = this.db
+      .select({ referenceImageKey: characters.referenceImageKey })
+      .from(characters)
+      .where(eq(characters.episodeId, episodeId))
+      .all();
+
+    // ON DELETE CASCADE removes episode_steps, artifacts, jobs, cost_ledger, and episode-scoped characters.
+    this.db.delete(episodes).where(eq(episodes.id, episodeId)).run();
+
+    // Clean up episode-scoped settings keys.
+    const keysToDelete = [
+      `limit:${episodeId}`,
+      `qa:${episodeId}`,
+      `review:${episodeId}`,
+      `reviewShot:${episodeId}`,
+      `gdrive:episode:${episodeId}`,
+      ...epJobs.map((j) => `layout:${j.id}`),
+    ];
+    this.db.delete(settings).where(inArray(settings.key, keysToDelete)).run();
+    this.db.delete(settings).where(like(settings.key, `storyboard:${episodeId}:%`)).run();
+
+    // Remove episode files on disk.
+    if (brand) {
+      const episodeDirKey = `brands/${brand.slug}/episodes/${episode.slug}`;
+      try {
+        const absDir = this.storage.resolveKey(episodeDirKey);
+        await fs.promises.rm(absDir, { recursive: true, force: true });
+      } catch {
+        // Ignore filesystem cleanup errors if directory doesn't exist.
+      }
+    }
+
+    for (const ch of epCharacters) {
+      if (ch.referenceImageKey) {
+        try {
+          await this.storage.delete(ch.referenceImageKey);
+        } catch {
+          // Ignore missing reference image.
+        }
+      }
+    }
+
+    return episode;
   }
 }
