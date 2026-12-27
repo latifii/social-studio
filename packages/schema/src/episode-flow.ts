@@ -24,6 +24,7 @@ export const VisualMixSchema = z
 export const EpisodeBriefSchema = z.object({
   mode: z.enum(['ai-brief', 'manual-script']).default('ai-brief'),
   topic: z.string().min(1),
+  targetDurationSec: z.number().int().positive().optional(),
   instructions: z.string().optional(),
   manualNarration: z.string().optional(),
   sourceTexts: z

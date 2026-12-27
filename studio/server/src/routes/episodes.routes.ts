@@ -7,6 +7,7 @@ import path from 'node:path';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { Router } from 'express';
 import multer from 'multer';
+import { planNarration, applyScenePlan } from '../services/scene-mix.js';
 import { characters } from '../db/schema.js';
 import {
   CaptionWordSchema,
@@ -17,6 +18,7 @@ import {
   Shot,
   VideoProps,
   VisualMix,
+  VisualMixSchema,
   buildVideoProps,
 } from '@studio/schema';
 import {
@@ -437,6 +439,7 @@ export function createEpisodesRouter(
 
       const prevEpisodes = recent(ctx, brand.id, id);
       const profile = withMemory(ctx, brand.id, brand.profile);
+      if (brief.targetDurationSec) profile.contentRules = { ...profile.contentRules, targetDurationSec: brief.targetDurationSec };
 
       const existingBrandCharacters = runtime.conn.db
         .select()
@@ -578,7 +581,10 @@ export function createEpisodesRouter(
         return;
       }
 
-      const body = z.object({ feedback: z.string().min(1) }).parse(req.body);
+      const body = z.union([
+        z.object({ sceneMix: VisualMixSchema }),
+        z.object({ feedback: z.string().min(1) }),
+      ]).parse(req.body);
       const existingCover = ctx.episodesRepo.parseCoverProps(episode);
       const brief = ctx.episodesRepo.parseBrief(episode);
       const fallbackMix: VisualMix = {
@@ -589,7 +595,11 @@ export function createEpisodesRouter(
           (s) => s.kind === 'kinetic-text' || s.kind === 'title-card'
         ).length,
       };
-      const visualMix = ctx.episodesRepo.parseVisualMix(episode) ?? brief?.visualMix ?? fallbackMix;
+      const sceneMix = 'sceneMix' in body ? body.sceneMix : undefined;
+      const visualMix = sceneMix ?? ctx.episodesRepo.parseVisualMix(episode) ?? brief?.visualMix ?? fallbackMix;
+      const plan = sceneMix && planNarration(currentScript, sceneMix);
+      const profile = withMemory(ctx, brand.id, brand.profile);
+      if (brief?.targetDurationSec) profile.contentRules = { ...profile.contentRules, targetDurationSec: brief.targetDurationSec };
 
       const existingBrandCharacters = runtime.conn.db
         .select()
@@ -610,7 +620,7 @@ export function createEpisodesRouter(
       const generator = runtime.aiProviderManager.getScriptGenerator();
       const revRes = await generator.reviseScript({
         episodeId: id,
-        brand: withMemory(ctx, brand.id, brand.profile),
+        brand: profile,
         previousEpisodes: recent(ctx, brand.id, id),
         currentScript,
         currentCoverSuggestion: existingCover
@@ -626,7 +636,12 @@ export function createEpisodesRouter(
           : null,
         existingCharacters: existingBrandCharacters,
         visualMix,
-        feedback: body.feedback,
+        feedback: 'feedback' in body ? body.feedback : [
+          'Change only visual scenes to match the required counts. Preserve narration, metadata and cover.',
+          'Use exactly one scene per group below in order. Use these segments and IDs verbatim.',
+          'Adapt existing prompts, characters and staging to each group. Use unique scene IDs and shot keys.',
+          JSON.stringify(plan?.groups),
+        ].join('\n'),
       });
 
       if (revRes.provider === 'agy-cli') {
@@ -643,6 +658,19 @@ export function createEpisodesRouter(
           type: 'ai:updated',
           status: await runtime.aiProviderManager.getStatus({ checkLive: false }),
         });
+      }
+
+      if (plan && sceneMix) {
+        const latest = ctx.episodesRepo.getById(id);
+        if (!latest || latest.scriptJson !== episode.scriptJson || latest.briefJson !== episode.briefJson) {
+          res.status(409).json({ error: 'سناریو یا تنظیمات تغییر کرده است. صفحه را تازه کنید.' });
+          return;
+        }
+        const script = applyScenePlan(currentScript, sceneMix, plan, revRes.script);
+        const saved = await ctx.episodesRepo.saveScript(id, script, { visualMix: sceneMix });
+        eventBus.emit({ type: 'episode:updated', episodeId: id, step: 'script' });
+        res.json({ script, warnings: saved.warnings, estimatedDurationSec: saved.estimatedDurationSec });
+        return;
       }
 
       const saved = await ctx.episodesRepo.saveScript(id, revRes.script);

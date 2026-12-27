@@ -431,6 +431,10 @@ export const studioApi = {
       repaired: boolean;
     }>('POST', `/api/episodes/${encodeURIComponent(id)}/script/generate`, brief),
 
+  rearrangeScenes: (id: string, sceneMix: VisualMix) =>
+    apiRequest<{ script: Script; warnings: string[]; estimatedDurationSec: number }>(
+      'POST', `/api/episodes/${encodeURIComponent(id)}/script/revise`, { sceneMix }
+    ),
   reviseScript: (id: string, feedback: string) =>
     apiRequest<{
       script: Script;

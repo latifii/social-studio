@@ -183,14 +183,14 @@ export async function runEpisodeQa(
     });
 
     // 2. Video duration vs brand targetDurationSec
-    const target = brand.profile.contentRules.targetDurationSec;
+    const target = ctx.episodesRepo.parseBrief(episode)?.targetDurationSec ?? brand.profile.contentRules.targetDurationSec;
     if (dur !== undefined) {
       const within = dur >= target * 0.75 && dur <= target * 1.25;
       checks.push({
         id: 'video_duration',
-        label: 'مدت زمان ویدیو نسبت به هدف برند',
+        label: 'مدت زمان ویدیو نسبت به هدف اپیزود',
         status: within ? 'pass' : 'warn',
-        details: `${dur.toFixed(1)} ثانیه (هدف برند: ${target} ثانیه ±۲۵٪)`,
+        details: `${dur.toFixed(1)} ثانیه (هدف اپیزود: ${target} ثانیه ±۲۵٪)`,
       });
     }
   }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Image as ImageIcon,
   Plus,
   Save,
@@ -15,7 +16,38 @@ import type {
   SceneKind,
   Script,
   StillMotion,
+  VisualMix,
 } from '@studio/schema';
+
+import { MixControls, mixTotal } from './MixControls';
+
+function SceneMixEditor({ initial, apply }: { initial: VisualMix; apply: (mix: VisualMix) => Promise<void> }) {
+  const [mix, setMix] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const total = mixTotal(mix);
+  const changed = mix.videoCount !== initial.videoCount || mix.imageCount !== initial.imageCount ||
+    mix.motionCount !== initial.motionCount;
+  return <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h4 className="text-sm font-bold">ترکیب سکانس‌ها · {total.toLocaleString('fa-IR')} سکانس</h4>
+        <p className="mt-1 text-xs text-slate-400">فقط تصویر و دکوپاژ تغییر می‌کند. نریشن، کپشن و کاور حفظ می‌شوند.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        {changed && <button type="button" className="text-xs text-slate-300" onClick={() => setMix(initial)}>بازنشانی</button>}
+        <button type="button" disabled={!total || !changed || Math.max(mix.videoCount, mix.imageCount, mix.motionCount) > 20}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+          onClick={async () => {
+            setPending(true);
+            try { await apply(mix); } finally { setPending(false); }
+          }}>
+          <Sparkles size={16} />{pending ? 'در حال تنظیم سکانس‌ها…' : 'تنظیم سکانس‌ها با هوش مصنوعی'}
+        </button>
+      </div>
+    </div>
+    <MixControls mix={mix} onChange={setMix} />
+  </section>;
+}
 
 function estimateSceneDurationSec(
   scene: Script['scenes'][number],
@@ -49,7 +81,7 @@ export const WizardStep2Review: React.FC<{
   onChangeCoverProps: (next: CoverProps) => void;
   onChangeFormat: (nextFormat: string) => void;
   onSaveDraft: () => Promise<boolean>;
-  onReviseWithAi: (feedback: string) => Promise<void>;
+  onReviseWithAi: (feedback: string, sceneMix?: VisualMix) => Promise<void>;
   onApproveGate1: () => Promise<void>;
   onOpenCoverStudio: (episodeId: string) => void;
 }> = ({
@@ -71,6 +103,12 @@ export const WizardStep2Review: React.FC<{
   onOpenCoverStudio,
 }) => {
   const [feedback, setFeedback] = useState('');
+  const mix: VisualMix = {
+    preset: 'custom',
+    videoCount: script.scenes.filter(s => s.kind === 'clip').length,
+    imageCount: script.scenes.filter(s => s.kind === 'still').length,
+    motionCount: script.scenes.filter(s => s.kind === 'kinetic-text' || s.kind === 'title-card').length,
+  };
 
   async function handleReviseSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -80,7 +118,7 @@ export const WizardStep2Review: React.FC<{
   }
 
   return (
-    <div className="space-y-6">
+    <fieldset disabled={revising} aria-busy={revising} className="min-w-0 space-y-6">
       {/* Header & Gate 1 Status */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex flex-wrap items-center gap-3">
@@ -196,7 +234,7 @@ export const WizardStep2Review: React.FC<{
         </div>
       </div>
 
-      {/* Scene Cards with Narration + Full Decoupage */}
+      <SceneMixEditor key={episodeId + JSON.stringify(mix)} initial={mix} apply={next => onReviseWithAi('', next)} />
       <div className="space-y-4">
         {(() => {
           let totalSec = 0;
@@ -270,15 +308,16 @@ export const WizardStep2Review: React.FC<{
           return (
             <div
               key={sc.id}
-              className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-4"
+              style={{ borderInlineStartColor: sc.kind === 'clip' ? '#7650ed' : sc.kind === 'still' ? '#16ab99' : '#efac42' }}
+              className="space-y-3 rounded-2xl border border-s-4 border-slate-800 bg-slate-900 p-4 focus-within:shadow-lg"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs font-bold text-indigo-300">
-                    {sc.id}
+                  <span title={sc.id} className="text-sm font-bold text-slate-100">
+                    سکانس {(scIdx + 1).toLocaleString('fa-IR')}
                   </span>
                   <select
-                    value={sc.kind}
+                    aria-label="نوع سکانس" value={sc.kind}
                     onChange={(e) => {
                       const nextKind = e.target.value as SceneKind;
                       const next = [...script.scenes];
@@ -299,17 +338,17 @@ export const WizardStep2Review: React.FC<{
                     }}
                     className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100"
                   >
-                    <option value="clip">clip (ویدیو AI)</option>
-                    <option value="still">still (عکس AI)</option>
-                    <option value="kinetic-text">kinetic-text (موشن تایپ)</option>
-                    <option value="title-card">title-card (تایتل کارت)</option>
+                    <option value="clip">ویدیو</option>
+                    <option value="still">عکس</option>
+                    <option value="kinetic-text">موشن تایپ</option>
+                    <option value="title-card">کارت عنوان</option>
                   </select>
 
                   {sc.kind === 'clip' || sc.kind === 'still' ? (
                     <input
                       type="text"
                       dir="ltr"
-                      value={sc.shotKey ?? ''}
+                      aria-label="شناسه شات" value={sc.shotKey ?? ''}
                       onChange={(e) => {
                         const next = [...script.scenes];
                         next[scIdx] = { ...sc, shotKey: e.target.value };
@@ -357,7 +396,7 @@ export const WizardStep2Review: React.FC<{
                     }`}
                     title="مدت تخمینی سکانس (تعیین نهایی بر اساس طول نریشن صوتی است)"
                   >
-                    ~{estSec} ثانیه
+                    حدود {estSec.toLocaleString('fa-IR')} ثانیه
                   </span>
                 </div>
 
@@ -365,6 +404,7 @@ export const WizardStep2Review: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
+                      if (!window.confirm('این سکانس و متن نریشن آن حذف شود؟')) return;
                       const removedIds = new Set(sc.segmentIds);
                       onChangeScript({
                         ...script,
@@ -372,7 +412,7 @@ export const WizardStep2Review: React.FC<{
                         scenes: script.scenes.filter((_, idx) => idx !== scIdx),
                       });
                     }}
-                    className="text-xs text-rose-400 hover:text-rose-300"
+                    aria-label="حذف سکانس و نریشن آن" className="rounded-lg p-2 text-rose-400 hover:bg-rose-950"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -381,30 +421,34 @@ export const WizardStep2Review: React.FC<{
 
               {/* Linked Narration Segments */}
               <div className="space-y-2">
+                <h5 className="text-xs font-semibold text-slate-400">نریشن</h5>
                 {linkedSegments.map((seg) => {
                   const segIdx = script.segments.findIndex((x) => x.id === seg.id);
                   return (
                     <div key={seg.id} className="flex items-center gap-2">
-                      <span className="w-10 font-mono text-xs text-slate-400" dir="ltr">
-                        {seg.id}
-                      </span>
-                      <input
-                        type="text"
+                      <textarea
+                        aria-label={'نریشن ' + seg.id}
+                        rows={2}
                         value={seg.text}
                         onChange={(e) => {
                           const nextSegs = [...script.segments];
                           nextSegs[segIdx] = { ...seg, text: e.target.value };
                           onChangeScript({ ...script, segments: nextSegs });
                         }}
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100"
+                        className="min-w-0 flex-1 resize-y rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm leading-7 text-slate-100 focus:border-indigo-500"
                       />
                     </div>
                   );
                 })}
               </div>
 
-              {/* Full Decoupage Editor */}
-              <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800/80 bg-slate-950/70 p-3 md:grid-cols-2">
+              <details className="group border-t border-slate-800 pt-3">
+                <summary className="flex cursor-pointer items-center gap-3 text-xs text-indigo-300">
+                  <span className="shrink-0 font-semibold">ویرایش دکوپاژ</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-400">{sc.decoupage?.action || sc.decoupage?.setting}</span>
+                  <ChevronDown size={16} className="shrink-0 group-open:rotate-180" />
+                </summary>
+              <div className="mt-3 grid grid-cols-1 gap-2.5 rounded-xl border border-slate-800/80 bg-slate-950/70 p-3 md:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-400">لوکیشن و فضا</label>
                   <input
@@ -551,6 +595,7 @@ export const WizardStep2Review: React.FC<{
                   </>
                 )}
               </div>
+              </details>
             </div>
           );
         })}
@@ -685,6 +730,6 @@ export const WizardStep2Review: React.FC<{
           />
         </div>
       </div>
-    </div>
+    </fieldset>
   );
 };

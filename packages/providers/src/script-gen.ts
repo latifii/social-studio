@@ -484,6 +484,7 @@ export function buildGenerateFromBriefPrompt(params: ScriptGenerateParams): stri
     CREATIVE_DIRECTION_RULES,
     '',
     '=== STRICT RULES ===',
+    `- Aim for about ${Math.round(brand.contentRules.targetDurationSec * 2.4 * (brand.audio.tempo || 1))} spoken Persian words across all narration segments to meet the target duration. Distribute scene durations accordingly.`,
     '- Write natural, spoken Persian narration in script.segments; hook MUST match the start of segments[0].',
     '- Every scene MUST have complete Persian decoupage (setting, camera, action, characters).',
     '- For clip and still scenes, decoupage.visualPrompt MUST be in English, matching brand videoStylePrompt / coverStylePrompt, and explicitly free of any text, subtitles, or words.',

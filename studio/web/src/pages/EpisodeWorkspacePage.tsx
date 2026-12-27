@@ -7,6 +7,7 @@ import type {
   CoverProps,
   EpisodeAudioConfig,
   EpisodeBrief,
+  VisualMix,
   Script,
 } from '@studio/schema';
 import {
@@ -280,18 +281,20 @@ export const EpisodeWorkspacePage: React.FC<{
     }
   }
 
-  async function handleReviseWithAi(feedback: string) {
+  async function handleReviseWithAi(feedback: string, sceneMix?: VisualMix) {
     if (!selectedEpId) return;
     setRevisingScript(true);
     setMsg(null);
     try {
       const savedOk = await handleSaveDraft(false);
       if (!savedOk) return;
-      const rev = await studioApi.reviseScript(selectedEpId, feedback);
+      const rev = sceneMix
+        ? await studioApi.rearrangeScenes(selectedEpId, sceneMix)
+        : await studioApi.reviseScript(selectedEpId, feedback);
       await refreshDetail(selectedEpId, false);
       setMsg({
         type: 'ok',
-        text: `دستور اصلاحی اعمال شد (تخمین مدت: ${rev.estimatedDurationSec} ثانیه).`,
+        text: sceneMix ? 'سکانس‌ها با ترکیب جدید تنظیم شدند. متن نریشن و کاور حفظ شدند.' : `دستور اصلاحی اعمال شد (تخمین مدت: ${rev.estimatedDurationSec} ثانیه).`,
       });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
@@ -470,6 +473,7 @@ export const EpisodeWorkspacePage: React.FC<{
             <WizardStep1Brief
               episodeId={detail.episode.id}
               brief={briefDraft}
+              defaultDuration={detail.brand.profile.contentRules.targetDurationSec}
               mediaNonce={mediaNonce}
               aiMode={aiStatus?.mode ?? 'api'}
               busy={generatingScript}

@@ -112,7 +112,7 @@ export class EpisodesRepository {
   public async saveScript(
     episodeId: string,
     scriptRaw: unknown,
-    options?: { narrationOnlyEdit?: boolean }
+    options?: { narrationOnlyEdit?: boolean; visualMix?: VisualMix }
   ): Promise<{
     episode: EpisodeRow;
     warnings: string[];
@@ -126,7 +126,11 @@ export class EpisodesRepository {
     if (!brand) throw new Error(`Brand version "${episode.brandVersionId}" not found`);
 
     const script: Script = ScriptSchema.parse(scriptRaw);
-    const validation = validateScriptAgainstBrand(script, brand.profile);
+    const brief = this.parseBrief(episode);
+    const validation = validateScriptAgainstBrand(script, brief?.targetDurationSec ? {
+      ...brand.profile,
+      contentRules: { ...brand.profile.contentRules, targetDurationSec: brief.targetDurationSec },
+    } : brand.profile);
     if (!validation.valid) {
       throw new Error(`Script validation failed:\n- ${validation.errors.join('\n- ')}`);
     }
@@ -169,6 +173,10 @@ export class EpisodesRepository {
           title: script.title,
           scriptJson: JSON.stringify(script),
           scriptHash,
+          ...(options?.visualMix && {
+            visualMixJson: JSON.stringify(options.visualMix),
+            ...(brief && { briefJson: JSON.stringify({ ...brief, visualMix: options.visualMix }) }),
+          }),
           scriptApproved: false, // Reset Gate 1 whenever script structure changes
           scriptApprovedAt: null,
           audioApproved: false, // Also reset Gate 2

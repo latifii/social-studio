@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ChevronDown, Minus, Plus, FileText, Image as ImageIcon, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { ChevronDown, FileText, Image as ImageIcon, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import type { AiProviderMode, EpisodeBrief, VisualMix, VisualMixPreset } from '@studio/schema';
+import { MixControls, mixTotal } from './MixControls';
 import { buildMediaUrl, studioApi } from '../../api/client';
 
 const VISUAL_MIX_PRESETS: Array<{
@@ -22,6 +23,7 @@ const VISUAL_MIX_PRESETS: Array<{
 export const WizardStep1Brief: React.FC<{
   episodeId: string;
   brief: EpisodeBrief;
+  defaultDuration: number;
   mediaNonce: string | null;
   aiMode?: AiProviderMode;
   busy: boolean;
@@ -32,6 +34,7 @@ export const WizardStep1Brief: React.FC<{
 }> = ({
   episodeId,
   brief,
+  defaultDuration,
   mediaNonce,
   aiMode = 'api',
   busy,
@@ -93,24 +96,11 @@ export const WizardStep1Brief: React.FC<{
     setNoteContent('');
   }
 
-  const tracks = [
-    { field: 'videoCount', label: 'ویدیو', color: '#7650ed' },
-    { field: 'imageCount', label: 'عکس', color: '#16ab99' },
-    { field: 'motionCount', label: 'موشن‌گرافیک', color: '#efac42' },
-  ] as const;
-  const total = tracks.reduce((sum, track) => sum + brief.visualMix[track.field], 0);
+  const total = mixTotal(brief.visualMix);
   const sourceCount = brief.sourceTexts.length + brief.sourceImageKeys.length;
 
-  function updateMixCounts(patch: Partial<VisualMix>) {
-    onChangeBrief({
-      ...brief,
-      visualMix: {
-        ...brief.visualMix,
-        preset: 'custom',
-        ...patch,
-      },
-    });
-  }
+  const invalidDuration = brief.targetDurationSec !== undefined &&
+    (!Number.isSafeInteger(brief.targetDurationSec) || brief.targetDurationSec < 1);
 
   return (
     <div className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -334,6 +324,27 @@ export const WizardStep1Brief: React.FC<{
 
       </details>
 
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="reelDuration" className="font-bold">مدت تقریبی ریلز</label>
+          <input id="reelDuration" dir="ltr" type="number" min={1} step={1}
+            className="w-24 rounded-lg border border-slate-700 bg-slate-950 p-2 text-center"
+            placeholder={String(defaultDuration)} value={brief.targetDurationSec ?? ''}
+            aria-invalid={invalidDuration}
+            onChange={e => onChangeBrief({ ...brief, targetDurationSec: e.target.value ? Number(e.target.value) : undefined })} />
+          <span>ثانیه</span>
+          {[30, 40, 50, 60].map(sec => <button key={sec} type="button" aria-pressed={brief.targetDurationSec === sec}
+            className="rounded-lg border border-slate-700 px-3 py-1.5 aria-pressed:border-indigo-500 aria-pressed:bg-indigo-950 aria-pressed:text-indigo-300"
+            onClick={() => onChangeBrief({ ...brief, targetDurationSec: sec })}>{sec.toLocaleString('fa-IR')}</button>)}
+          <button type="button" className="text-xs text-indigo-300" onClick={() => onChangeBrief({ ...brief, targetDurationSec: undefined })}>
+            پیش‌فرض برند ({defaultDuration.toLocaleString('fa-IR')} ثانیه)
+          </button>
+        </div>
+        <p className="text-xs text-slate-400">{invalidDuration ? 'ثانیه را به صورت عدد صحیح مثبت وارد کنید.' :
+          brief.mode === 'manual-script' ? 'زمان هدف برای دکوپاژ است. طول نهایی به خوانش متن شما بستگی دارد.' :
+          'طول متن با زمان هدف تنظیم می‌شود. مدت نهایی به اجرای نریشن بستگی دارد.'}</p>
+      </section>
+
       {/* Visual Mix Configurator */}
       <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -384,25 +395,7 @@ export const WizardStep1Brief: React.FC<{
           </button>
         </div>
 
-        <div className="track-counts">
-          {tracks.map(({ field, label, color }) => {
-            const count = brief.visualMix[field];
-            const change = (n: number) => updateMixCounts({ [field]: Math.max(0, Math.min(20, Math.trunc(n))) });
-            return <div key={field}>
-              <label htmlFor={field}><i style={{ background: color }} />{label}</label>
-              <div dir="ltr">
-                <button aria-label={'کاهش تعداد ' + label} disabled={!count} onClick={() => change(count - 1)}><Minus /></button>
-                <input id={field} type="number" min={0} max={20} value={count}
-                  onChange={e => change(Number(e.target.value) || 0)} />
-                <button aria-label={'افزایش تعداد ' + label} disabled={count >= 20} onClick={() => change(count + 1)}><Plus /></button>
-              </div>
-            </div>;
-          })}
-        </div>
-        {total ? <div className="mix-strip" aria-hidden="true">
-          {tracks.map(({ field, color }) => brief.visualMix[field] > 0 &&
-            <span key={field} style={{ flex: brief.visualMix[field], background: color }} />)}
-        </div> : <p className="alert" role="alert">حداقل یک صحنه انتخاب کنید.</p>}
+        <MixControls mix={brief.visualMix} onChange={visualMix => onChangeBrief({ ...brief, visualMix })} />
       </div>
 
       {/* Primary Generate CTA */}
@@ -416,7 +409,7 @@ export const WizardStep1Brief: React.FC<{
         <button
           type="button"
           onClick={onSaveAndGenerate}
-          disabled={busy || uploading || !brief.topic.trim() || !total || (brief.mode === 'manual-script' && !brief.manualNarration?.trim())}
+          disabled={busy || invalidDuration || uploading || !brief.topic.trim() || !total || (brief.mode === 'manual-script' && !brief.manualNarration?.trim())}
           className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-lg disabled:opacity-50 ${
             aiMode === 'agy'
               ? 'bg-emerald-600 shadow-emerald-900/30 hover:bg-emerald-500'

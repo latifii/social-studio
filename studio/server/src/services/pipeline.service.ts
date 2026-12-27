@@ -349,11 +349,12 @@ export class PipelineService {
     const captions = aligned && timestamps && this.ctx.storage.exists(timestamps.storageKey)
       ? z.array(CaptionWordSchema).parse(JSON.parse((await this.ctx.storage.readBuffer(timestamps.storageKey)).toString()))
       : [];
+    const brief = this.ctx.episodesRepo.parseBrief(episode);
     const shots = script && episode.scriptApproved ? await this.buildLockedShots({
       episodeId, script, brand: brand.profile, captions,
-      brief: this.ctx.episodesRepo.parseBrief(episode),
+      brief,
       coverProps: this.ctx.episodesRepo.parseCoverProps(episode),
-      narrationDurationMs: audio?.durationMs ?? brand.profile.contentRules.targetDurationSec * 1000,
+      narrationDurationMs: audio?.durationMs ?? (brief?.targetDurationSec ?? brand.profile.contentRules.targetDurationSec) * 1000,
     }) : [];
     const preview = shots.length ? await this.mediaGate.requestMedia(episodeId, shots, { preview: true }) : null;
     const planned = preview?.planned ?? [];
