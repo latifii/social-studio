@@ -73,7 +73,13 @@ describe('Phase 4: Two-Gate AI Script, Voice Studio, Mock Flow MCP Automation & 
                             { id: 1, start: 0.0, end: 0.7, text: 'چرا ذهن ما در خرید گول می‌خورد؟' },
                             { id: 2, start: 0.7, end: 1.4, text: 'عدد اول مثل لنگر عمل می‌کند.' },
                             { id: 3, start: 1.4, end: 2.0, text: 'این نکته را بفرست برای دوستت.' },
-                          ],
+                          ].map(segment => {
+                            const terms = segment.text.split(' ');
+                            const step = (segment.end - segment.start) / terms.length;
+                            return { ...segment, words: terms.map((_, i) => ({
+                              start: segment.start + i * step, end: segment.start + (i + 1) * step,
+                            })) };
+                          }),
                         }),
                       },
                     ],

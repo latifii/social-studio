@@ -1,3 +1,4 @@
+import { faceScans } from '../services/face-placement.js';
 import { balance, BudgetError, credits, recent, withMemory } from '../services/brand-memory.js';
 import { assertEditable, boardData, BoardError, markReview, shotControl } from '../services/storyboard.js';
 import { inspectMedia } from '../media/probe.js';
@@ -11,6 +12,7 @@ import { planNarration, applyScenePlan } from '../services/scene-mix.js';
 import { characters } from '../db/schema.js';
 import {
   CaptionWordSchema,
+  EpisodeCaptionsSchema,
   CoverProps,
   DynamicCoverInputProps,
   EpisodeAudioConfigSchema,
@@ -192,6 +194,7 @@ export function createEpisodesRouter(
       const brief = ctx.episodesRepo.parseBrief(episode);
       const visualMix = ctx.episodesRepo.parseVisualMix(episode) ?? brief?.visualMix ?? null;
       const audioConfig = ctx.episodesRepo.parseAudioConfig(episode);
+      const captionSettings = EpisodeCaptionsSchema.parse(ctx.settingsRepo.get('captions:' + id, {}));
       const pipelineState = ctx.episodesRepo.parsePipelineState(episode);
       const shots = episode.shotsJson ? JSON.parse(episode.shotsJson) : [];
       const hashtags = episode.hashtagsJson ? JSON.parse(episode.hashtagsJson) : [];
@@ -233,8 +236,10 @@ export function createEpisodesRouter(
       const audioArt = artifacts.find((a) => a.step === 'audio');
       if (script && audioArt && ctx.storage.exists(audioArt.storageKey)) {
         const assetMap: Record<string, string> = {};
+        const assetDurations: Record<string, number> = {};
         for (const a of artifacts.filter((x) => x.step === 'assets' && x.shotKey)) {
           assetMap[a.shotKey!] = toMediaUrl(a.storageKey);
+          if (a.durationMs) assetDurations[a.shotKey!] = a.durationMs;
         }
         try {
           const durationMs =
@@ -245,6 +250,9 @@ export function createEpisodesRouter(
             brand: brand.profile,
             captions,
             assetMap,
+            assetDurations,
+            faceScans: await faceScans(ctx, id, script, artifacts, false),
+            captionSettings,
             audio: {
               narrationKey: toMediaUrl(audioArt.storageKey),
               duckDb: brand.profile.video.music.duckDb,
@@ -266,6 +274,7 @@ export function createEpisodesRouter(
           brief,
           visualMix,
           audioConfig,
+          captionSettings,
           pipelineState,
           shots,
           storyboard: boardData(ctx, episode.id, shots, toMediaUrl),
@@ -1059,6 +1068,20 @@ export function createEpisodesRouter(
       });
     })
   );
+
+  router.put('/episodes/:id/captions', asyncRoute((req, res) => {
+    const id = getParamString(req.params.id);
+    assertEditable(ctx, id, '');
+    const settings = EpisodeCaptionsSchema.parse(req.body);
+    const script = ctx.episodesRepo.parseScript(ctx.episodesRepo.getById(id)!);
+    const ids = new Set(script?.scenes.map(scene => scene.id));
+    if (Object.keys(settings.scenePositions ?? {}).some(key => !ids.has(key))) {
+      throw new BoardError('صحنهٔ انتخابی در این قسمت وجود ندارد.');
+    }
+    ctx.settingsRepo.set('captions:' + id, settings);
+    markReview(ctx, id, '');
+    res.json({ captionSettings: settings });
+  }));
 
   router.put(
     '/episodes/:id/timestamps',

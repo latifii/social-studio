@@ -8,6 +8,7 @@ import type {
   CoverSuggestion,
   DynamicCoverInputProps,
   EpisodeAudioConfig,
+  EpisodeCaptions,
   EpisodeBrief,
   FlowMcpConfig,
   ManualMetrics,
@@ -186,6 +187,7 @@ export interface EpisodeDetailResponse {
     brief: EpisodeBrief | null;
     visualMix: VisualMix | null;
     audioConfig: EpisodeAudioConfig | null;
+    captionSettings: EpisodeCaptions;
     audioApproved: boolean;
     audioApprovedAt: string | null;
     pipelineState: PipelineState;
@@ -509,6 +511,11 @@ export const studioApi = {
 
   saveCoverProps: (id: string, cover: CoverProps) =>
     apiRequest<{ cover: CoverProps }>('PUT', `/api/episodes/${encodeURIComponent(id)}/cover`, cover),
+
+  saveCaptionSettings: (id: string, settings: EpisodeCaptions) =>
+    apiRequest<{ captionSettings: EpisodeCaptions }>(
+      'PUT', `/api/episodes/${encodeURIComponent(id)}/captions`, settings
+    ),
 
   saveTimestamps: (id: string, captions: CaptionWord[]) =>
     apiRequest<{ captions: CaptionWord[] }>(

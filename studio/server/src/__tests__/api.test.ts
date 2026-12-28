@@ -163,6 +163,12 @@ describe('@studio/server Express API, security, and MediaGate', () => {
         method: 'POST', headers: authHeaders,
       });
       const original = repo.getById(ep.id)!;
+      const captionSettings = { style: 'minimal', scenePositions: { sc02: 'upper-third' } };
+      expect((await put(url + '/captions', { scenePositions: { missing: 'center' } })).status).toBe(409);
+      expect((await put(url + '/captions', captionSettings)).status).toBe(200);
+      const detail = await fetch(url, { headers: authHeaders });
+      expect(await detail.json()).toMatchObject({ episode: { captionSettings, scriptApproved: true } });
+      expect(repo.getById(ep.id)!.scriptHash).toBe(original.scriptHash);
       expect((await regenerateMotion('sc01')).status).toBe(409);
       expect((await regenerateMotion('missing')).status).toBe(409);
       expect((await regenerateMotion('sc07')).status).toBe(200);
@@ -353,6 +359,7 @@ describe('@studio/server Express API, security, and MediaGate', () => {
       expect(ctx.jobsRepo.list(ep.id)).toEqual([]);
       expect(ctx.settingsRepo.get('limit:' + ep.id, null)).toBeNull();
       expect(ctx.settingsRepo.get('qa:' + ep.id, null)).toBeNull();
+      expect(ctx.settingsRepo.get('captions:' + ep.id, null)).toBeNull();
       expect(ctx.settingsRepo.get(`storyboard:${ep.id}:shot-01`, null)).toBeNull();
       expect(fs.existsSync(epDirAbs)).toBe(false);
 

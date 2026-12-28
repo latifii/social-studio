@@ -1,14 +1,18 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import type { CaptionWord, VideoScene } from '@studio/schema';
+import type { CaptionWord, VideoScene, VideoProps } from '@studio/schema';
 import { REEL_LIMITS, captionGroups } from '@studio/schema/quality';
 import { getFontFamily } from './fonts';
 
 export interface CaptionsEngineProps {
   captions: CaptionWord[];
   scenes: VideoScene[];
-  styleType: 'word-highlight' | 'pill' | 'minimal';
+  styleType: VideoProps['brand']['captions']['style'];
+  fontSize?: number;
+  lowerOffset?: number;
+  motion?: VideoProps['brand']['captions']['motion'];
   position: 'lower-third' | 'center' | 'upper-third';
+  hasStepBadge?: boolean;
   fontName: string;
   accentColor: string;
   secondaryAccent?: string;
@@ -23,7 +27,11 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
   captions,
   scenes,
   styleType,
+  fontSize = 40,
+  lowerOffset = 0,
+  motion = 'none',
   position,
+  hasStepBadge,
   fontName,
   accentColor,
   secondaryAccent = '#F5B73B',
@@ -45,29 +53,35 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
   const chunkStartFrame = Math.floor((activeChunk[0].startMs / 1000) * fps);
   const localFrame = Math.max(0, frame - chunkStartFrame);
   const enter = spring({
-    frame: localFrame,
+    frame: localFrame + 1,
     fps,
     config: { damping: 18, stiffness: 280, mass: 0.55 },
   });
 
   // Match Sequence boundaries exactly, including captions spanning cuts.
-  const centerOnFootage = position === 'center' && !scenes.some(scene =>
-    (scene.kind === 'title-card' || scene.kind === 'kinetic-text') &&
-    frame >= Math.round((scene.startMs / 1000) * fps) &&
-    frame < Math.round((scene.endMs / 1000) * fps));
+  const scene = scenes.find(s =>
+    frame >= Math.round((s.startMs / 1000) * fps) &&
+    frame < Math.round((s.endMs / 1000) * fps));
+  const placement = scene?.captionPosition ?? position;
+  const centerOnFootage = placement === 'center' &&
+    scene?.kind !== 'title-card' && scene?.kind !== 'kinetic-text';
   const posStyle: React.CSSProperties =
-    position === 'upper-third'
-      ? { top: REEL_LIMITS.top + 24 }
+    placement === 'upper-third'
+      ? { top: REEL_LIMITS.top + (hasStepBadge || scene?.overlayBadge ? 136 : 24) }
       : centerOnFootage
         ? { top: '46%' }
-        : { bottom: 1920 - REEL_LIMITS.bottom + 24 };
+        : { bottom: 1920 - REEL_LIMITS.bottom + 24 - lowerOffset };
 
   const containerStyle: React.CSSProperties =
-    styleType === 'minimal'
+    styleType === 'paper' ? { background: '#fff8e7', padding: '12px 30px', borderRadius: 8, boxShadow: '0 6px 0 #161619' }
+    : styleType === 'cinema' ? { background: '#080809', padding: '10px 38px', width: '100%' }
+    : styleType === 'minimal' || styleType === 'outline' || styleType === 'yellow' || styleType === 'marker'
       ? {
           backgroundColor: 'transparent',
+          WebkitTextStroke: styleType === 'outline' ? '5px #090911' : undefined,
+          paintOrder: 'stroke fill',
           padding: '8px 16px',
-          textShadow: '0 4px 18px rgba(0,0,0,0.88)',
+          textShadow: '0 2px 4px #000, 0 0 12px #000, 0 0 2px #000',
         }
       : styleType === 'pill'
         ? {
@@ -108,18 +122,22 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
           direction: 'rtl',
           textAlign: 'center',
           fontFamily: getFontFamily(fontName),
-          fontSize: 40,
+          fontSize,
           fontWeight: 800,
           lineHeight: 1.45,
-          transform: `translateY(${interpolate(enter, [0, 1], [12, 0])}px)`,
-          opacity: interpolate(enter, [0, 0.4, 1], [0, 0.95, 1]),
+          transform: motion !== 'bounce' ? undefined : `translateY(${interpolate(enter, [0, 1], [12, 0])}px)`,
+          opacity: motion === 'none' ? 1 : interpolate(enter, [0, 1], [0.35, 1]),
         }}
       >
         {activeChunk.map((w, idx) => {
-          const isCurrent = currentMs >= w.startMs && currentMs <= w.endMs + 40;
-          const isSpoken = currentMs >= w.startMs;
-          const highlightHex = w.emphasis ? accentColor : secondaryAccent;
-
+          const live = currentMs >= w.startMs && currentMs < w.endMs;
+          const marker = styleType === 'marker' && live;
+          const highlight = styleType === 'word-highlight' || styleType === 'pill';
+          const color = styleType === 'paper' ? '#17171a'
+            : marker ? '#101016'
+            : styleType === 'yellow' ? '#ffda36'
+            : highlight && live ? (w.emphasis ? accentColor : secondaryAccent)
+            : highlight && currentMs < w.startMs ? 'rgba(250,246,238,0.78)' : inkColor;
           return (
             <span data-caption=""
               key={`${w.segmentId}-${idx}-${w.startMs}`}
@@ -127,13 +145,12 @@ export const CaptionsEngine: React.FC<CaptionsEngineProps> = ({
                 display: 'inline-block',
                 maxWidth: '100%',
                 marginLeft: 10,
-                color: isCurrent
-                  ? highlightHex
-                  : isSpoken
-                    ? inkColor
-                    : 'rgba(250, 246, 238, 0.52)',
-                transform: isCurrent ? 'scale(1.07)' : 'scale(1)',
-                textShadow: isCurrent ? `0 0 16px ${highlightHex}55` : 'none',
+                color,
+                backgroundColor: marker ? '#a4ffbb' : undefined,
+                paddingInline: styleType === 'marker' ? 6 : 0,
+                borderRadius: 8,
+                transform: motion === 'bounce' && live ? 'scale(1.07)' : undefined,
+                textShadow: marker ? 'none' : 'inherit',
               }}
             >
               {w.text}

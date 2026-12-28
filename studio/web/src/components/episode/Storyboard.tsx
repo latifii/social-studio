@@ -1,5 +1,8 @@
+import { chooseCaptionPosition } from '@studio/schema/quality';
 import React, { useState } from 'react';
-import { Player } from '@remotion/player';
+import { Player, type PlayerRef } from '@remotion/player';
+import type { EpisodeCaptions } from '@studio/schema';
+import { CaptionPicker } from './CaptionPicker';
 import { Lock, Unlock, RotateCcw, Upload, Film, Check } from 'lucide-react';
 import { ExplainerReel } from '@remotion-src/formats/ExplainerReel';
 import { ListicleReel } from '@remotion-src/formats/ListicleReel';
@@ -25,7 +28,19 @@ export function Storyboard({ detail, refresh, regenerate }: {
   const [compare, setCompare] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, notify] = useState('');
-  const video = detail.previewVideoProps;
+  const player = React.useRef<PlayerRef>(null);
+  const [draft, setDraft] = useState<EpisodeCaptions | null>(null);
+  const settings = draft ?? detail.episode.captionSettings ?? {};
+  const source = detail.previewVideoProps;
+  const video = React.useMemo(() => {
+    if (!source || !draft) return source;
+    const captions = { ...detail.brand.profile.video.captions, ...draft, style: draft.style ?? detail.brand.profile.video.captions.style };
+    return {
+      ...source,
+      brand: { ...source.brand, captions },
+      scenes: source.scenes.map(s => ({ ...s, captionPosition: draft.scenePositions?.[s.id] ?? chooseCaptionPosition(s, captions, source.format === 'ListicleReel') })),
+    };
+  }, [source, draft, detail.brand.profile.video.captions]);
   const scenes = (script?.scenes ?? []).map(scene => ({
     scene, timing: video?.scenes.find(s => s.id === scene.id),
     shot: shots.find(s => s.shotKey === scene.shotKey),
@@ -47,6 +62,16 @@ export function Storyboard({ detail, refresh, regenerate }: {
   const ready = shots.every(s => s.versions.some(v => v.current));
   const start = Math.round((timing?.startMs ?? 0) * 0.03);
   const frames = Math.max(30, Math.ceil((video?.durationMs ?? 0) * 0.03));
+  function previewCaptions(next: EpisodeCaptions) {
+    setDraft(next);
+    setCompare('');
+    notify('');
+    const word = video?.captions.find(w => scene?.segmentIds.includes(w.segmentId));
+    if (word && player.current && !player.current.isPlaying()) {
+      const end = Math.round((timing?.endMs ?? 0) * 0.03);
+      player.current.seekTo(Math.max(start, Math.min(end - 1, frames - 1, Math.round((word.startMs + 260) * 0.03))));
+    }
+  }
   async function run(task: () => Promise<unknown>, success: string) {
     setBusy(true);
     notify('');
@@ -83,7 +108,7 @@ export function Storyboard({ detail, refresh, regenerate }: {
         <p className="mt-1 text-xs text-slate-400">{fa(scenes.length)} صحنه · {fa(shots.reduce((sum,s) => sum + s.credits, 0))} اعتبار ثبت‌شده</p>
       </div>
       <button type="button" className={action + ' bg-emerald-700 text-white'}
-        disabled={disabled || !ready || !detail.episode.audioApproved || !detail.episode.scriptApproved}
+        disabled={disabled || !!draft || !ready || !detail.episode.audioApproved || !detail.episode.scriptApproved}
         onClick={() => run(() => studioApi.renderBoard(id), 'رندر با فایل‌های انتخابی شروع شد.')}>
         <Check size={16}/> تأیید و رندر با همین فایل‌ها
       </button>
@@ -105,7 +130,7 @@ export function Storyboard({ detail, refresh, regenerate }: {
         {other ? <div className="grid grid-cols-2 gap-2 text-center text-xs">
           <div>فعلی<Media file={current}/></div><div>قبلی<Media file={other}/></div>
         </div> : video && timing && start < frames - 1 ? <div dir="ltr" className="mx-auto max-w-[255px] overflow-hidden rounded-xl bg-black">
-          <Player key={[scene?.id, current?.id, start, scene?.alternateLayout].join(':')}
+          <Player ref={player} key={[scene?.id, current?.id, start, scene?.alternateLayout].join(':')}
             component={video.format === 'ListicleReel' ? ListicleReel : ExplainerReel}
             inputProps={video} durationInFrames={frames} compositionWidth={1080} compositionHeight={1920}
             fps={30} controls initialFrame={start} inFrame={start}
@@ -122,6 +147,19 @@ export function Storyboard({ detail, refresh, regenerate }: {
           {shot && <span className="text-xs text-slate-400">{fa(shot.credits)} اعتبار برای این شات</span>}
         </div>
         {row.narration && <p className="text-sm leading-7 text-slate-200">{row.narration}</p>}
+        {timing && video && <CaptionPicker listicle={video.format === 'ListicleReel'} value={settings} scene={timing}
+          brand={{ ...video.brand, captions: detail.brand.profile.video.captions }}
+          disabled={disabled} onChange={previewCaptions} />}
+        {draft && <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={action + ' bg-indigo-600 text-white'} disabled={disabled}
+            onClick={() => run(async () => {
+              await studioApi.saveCaptionSettings(id, draft);
+              setDraft(null);
+            }, 'تنظیمات زیرنویس ذخیره شد. برای خروجی جدید، با همین فایل‌ها رندر بگیرید.')}>
+            ذخیرهٔ تنظیمات زیرنویس
+          </button>
+          <button type="button" className={action} disabled={busy} onClick={() => setDraft(null)}>انصراف</button>
+        </div>}
         {motion && <div className="space-y-2">
           <button type="button" className={action + ' bg-indigo-600 text-white'} disabled={disabled}
             onClick={() => run(() => studioApi.regenerateMotion(id, scene.id),

@@ -1,3 +1,4 @@
+import { captionOptions, CaptionAdjustments } from '../components/episode/CaptionPicker';
 import React, { useEffect, useState } from 'react';
 import { Plus, Save, Trash2, Upload, History } from 'lucide-react';
 import type { BrandProfile, CoverTemplateId, VideoFormatId } from '@studio/schema';
@@ -462,12 +463,12 @@ export const BrandsPage: React.FC<{ startNew: boolean; onBrandsChange: (brands: 
                     }
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
                   >
-                    <option value="word-highlight">هایلایت کلمه</option>
-                    <option value="pill">کپسولی (Pill)</option>
-                    <option value="minimal">مینیمال</option>
+                    {captionOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                 </div>
               </div>
+              <CaptionAdjustments value={draft.video.captions} onChange={patch =>
+                setDraft({ ...draft, video: { ...draft.video, captions: { ...draft.video.captions, ...patch } } })} />
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {(

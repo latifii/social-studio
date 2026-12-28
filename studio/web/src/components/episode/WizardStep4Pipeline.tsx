@@ -152,12 +152,13 @@ export const WizardStep4Pipeline: React.FC<{
     if (!detail.previewVideoProps) return null;
     return {
       ...detail.previewVideoProps,
+      captions: captionsDraft,
       format: (detail.episode.formatId === 'ListicleReel' ? 'ListicleReel' : 'ExplainerReel') as
         | 'ListicleReel'
         | 'ExplainerReel',
       showSafeZoneGuides: showSafeZone,
     };
-  }, [detail.previewVideoProps, detail.episode.formatId, showSafeZone]);
+  }, [detail.previewVideoProps, detail.episode.formatId, showSafeZone, captionsDraft]);
 
   const coverInputProps = useMemo(() => {
     if (!detail.previewCoverProps) return null;
@@ -546,6 +547,7 @@ export const WizardStep4Pipeline: React.FC<{
                   <th className="p-2">شروع</th>
                   <th className="p-2">پایان</th>
                   <th className="p-2">بخش</th>
+                  <th className="p-2">پایان عبارت</th>
                 </tr>
               </thead>
               <tbody>
@@ -589,6 +591,15 @@ export const WizardStep4Pipeline: React.FC<{
                     </td>
                     <td className="p-1.5 font-mono text-slate-400" dir="ltr">
                       {w.segmentId}
+                    </td>
+                    <td className="text-center">
+                      <input type="checkbox" checked={!!w.pageBreakAfter}
+                        aria-label={`پایان عبارت بعد از ${w.text}`}
+                        onChange={event => {
+                          const next = [...captionsDraft];
+                          next[idx] = { ...w, pageBreakAfter: event.target.checked };
+                          onChangeCaptionsDraft(next);
+                        }} />
                     </td>
                   </tr>
                 ))}

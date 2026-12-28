@@ -16,7 +16,12 @@ export const CoverTemplateIdSchema = z.enum([
 
 export const VideoFormatIdSchema = z.enum(['ExplainerReel', 'ListicleReel']);
 
-export const CaptionStyleSchema = z.enum(['word-highlight', 'pill', 'minimal']);
+export const CaptionStyleSchema = z.enum(['word-highlight', 'pill', 'minimal', 'outline', 'paper', 'yellow', 'marker', 'cinema']);
+export const CaptionControls = {
+  fontSize: z.number().int().min(28).max(72).optional(),
+  motion: z.enum(['none', 'fade', 'bounce']).optional(),
+  lowerOffset: z.number().int().min(-160).max(480).optional(),
+};
 export const CaptionPositionSchema = z.enum(['lower-third', 'center', 'upper-third']);
 
 export const BrandCoverSchema = z.object({
@@ -65,6 +70,7 @@ export const BrandProfileSchema = z.object({
   cover: BrandCoverSchema,
   video: z.object({
     captions: z.object({
+      ...CaptionControls,
       style: CaptionStyleSchema,
       position: CaptionPositionSchema,
       font: z.string().min(1),

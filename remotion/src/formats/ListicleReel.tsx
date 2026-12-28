@@ -166,6 +166,7 @@ const ListicleSceneBody: React.FC<{
         {isVideoAssetKey(scene.assetKey) ? (
           <OffthreadVideo
             src={resolveAssetUrl(scene.assetKey)}
+            playbackRate={scene.playbackRate}
             muted
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
@@ -223,7 +224,7 @@ const ListicleSceneBody: React.FC<{
         displayFont: props.brand.displayFont,
         bodyFont: props.brand.bodyFont,
         motionPreset: props.brand.motionPreset,
-        upperCaptions: props.brand.captions.position === 'upper-third',
+        upperCaptions: (scene.captionPosition ?? props.brand.captions.position) === 'upper-third',
         alternateLayout: scene.alternateLayout,
       }}
     />
@@ -304,6 +305,10 @@ export const ListicleReel: React.FC<VideoProps> = (props) => {
       <CaptionsEngine
         captions={props.captions}
         scenes={props.scenes}
+        hasStepBadge
+        fontSize={props.brand.captions.fontSize}
+        motion={props.brand.captions.motion}
+        lowerOffset={props.brand.captions.lowerOffset}
         styleType={props.brand.captions.style}
         position={props.brand.captions.position}
         fontName={props.brand.captions.font}

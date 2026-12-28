@@ -5,7 +5,7 @@ import type { AgySessionManager } from './agy-cli.js';
 import { extractJsonObject } from './script-gen.js';
 import { probeAudioDurationMs, resolveGeminiApiKey } from './tts.js';
 
-export const ALIGNMENT_VERSION = '1.0.0';
+export const ALIGNMENT_VERSION = '2.0.0';
 export const DEFAULT_TRANSCRIBE_MODEL = 'gemini-3.8-flash';
 
 export const TRANSCRIBE_JSON_SCHEMA: Record<string, unknown> = {
@@ -17,12 +17,16 @@ export const TRANSCRIBE_JSON_SCHEMA: Record<string, unknown> = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['id', 'start', 'end', 'text'],
+        required: ['id', 'start', 'end', 'text', 'words'],
         properties: {
           id: { type: ['integer', 'string'] },
           start: { type: 'number' },
           end: { type: 'number' },
           text: { type: 'string' },
+          words: { type: 'array', items: {
+            type: 'object', required: ['start','end'],
+            properties: { start: { type: 'number' }, end: { type: 'number' } },
+          } },
         },
       },
     },
@@ -34,6 +38,7 @@ export interface TranscriptSegment {
   startSec: number;
   endSec: number;
   text: string;
+  words?: { start: number; end: number }[];
 }
 
 export interface TranscribeResult {
@@ -50,6 +55,10 @@ export interface TranscribeProvider {
     segmentCount?: number;
     model?: string;
   }): Promise<TranscribeResult>;
+}
+
+function alignmentRequest(count: number) {
+  return `Listen carefully to this Persian narration audio. Return exactly ${count} segments, one per reference line in order. Copy the reference spelling. For each segment return words with one absolute start and end time in seconds per whitespace-separated reference word, including numbers. Keep ZWNJ within a word. Measure actual speech onsets and offsets. Preserve leading silence, pauses and breaths as gaps. Never estimate from text length, force a zero start or stretch to the file end. If audio is inaccessible return an empty segments array.`;
 }
 
 export class GeminiTranscribeProvider implements TranscribeProvider {
@@ -76,10 +85,10 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
 {
   "durationSeconds": ${durationSeconds.toFixed(2)},
   "segments": [
-    { "id": 1, "start": 0.0, "end": 3.2, "text": "..." }
+    { "id": 1, "start": 0.42, "end": 1.4, "text": "سلام دنیا", "words": [{"start":0.42,"end":0.81},{"start":0.9,"end":1.4}] }
   ]
 }
-Break the narration into ${targetSegCount} tight segments aligned to the reference script sentences/beats covering the ENTIRE audio from 0.00 to ${durationSeconds.toFixed(2)} with exact spoken timestamps matching when each phrase is heard.
+${alignmentRequest(targetSegCount)}
 Reference Persian script:
 ${params.scriptText}`;
 
@@ -110,7 +119,7 @@ ${params.scriptText}`;
 
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     const parsed = JSON.parse(rawText) as {
-      segments?: Array<{ id?: number | string; start: number; end: number; text: string }>;
+      segments?: Array<{ id?: number | string; start: number; end: number; text: string; words?: TranscriptSegment['words'] }>;
     };
 
     const segments = normalizeTranscriptSegments(parsed.segments, durationSeconds);
@@ -119,7 +128,7 @@ ${params.scriptText}`;
 }
 
 function normalizeTranscriptSegments(
-  rawSegments: Array<{ id?: number | string; start: number; end: number; text: string }> | undefined,
+  rawSegments: Array<{ id?: number | string; start: number; end: number; text: string; words?: TranscriptSegment['words'] }> | undefined,
   durationSeconds: number
 ): TranscriptSegment[] {
   return (rawSegments ?? []).map((s, idx) => ({
@@ -127,6 +136,7 @@ function normalizeTranscriptSegments(
     startSec: Math.max(0, Number(s.start) || 0),
     endSec: Math.min(durationSeconds, Math.max(Number(s.start) || 0, Number(s.end) || 0)),
     text: String(s.text ?? ''),
+    words: s.words,
   }));
 }
 
@@ -150,12 +160,12 @@ export class AgyTranscribeProvider implements TranscribeProvider {
       'Do NOT run shell commands or modify any files. Only read the audio file below using read_file and return ONLY valid JSON matching the required schema.',
       `Audio file path: ${absAudioPath}`,
       `Total audio duration: ${durationSeconds.toFixed(2)} seconds.`,
-      `Listen carefully to this Persian narration audio and break it into ${targetSegCount} tight segments aligned to the reference script sentences/beats covering the ENTIRE audio from 0.00 to ${durationSeconds.toFixed(2)} with exact spoken timestamps matching when each phrase is heard.`,
+      alignmentRequest(targetSegCount),
       'Return ONLY valid JSON with this structure:',
       '{',
       `  "durationSeconds": ${durationSeconds.toFixed(2)},`,
       '  "segments": [',
-      '    { "id": 1, "start": 0.0, "end": 3.2, "text": "..." }',
+      '    { "id": 1, "start": 0.42, "end": 1.4, "text": "سلام دنیا", "words": [{"start":0.42,"end":0.81},{"start":0.9,"end":1.4}] }',
       '  ]',
       '}',
       'Reference Persian script:',
@@ -173,7 +183,7 @@ export class AgyTranscribeProvider implements TranscribeProvider {
         ? res.structuredOutput
         : JSON.parse(extractJsonObject(res.text) || '{}')
     ) as {
-      segments?: Array<{ id?: number | string; start: number; end: number; text: string }>;
+      segments?: Array<{ id?: number | string; start: number; end: number; text: string; words?: TranscriptSegment['words'] }>;
     };
 
     const segments = normalizeTranscriptSegments(parsed.segments, durationSeconds);
@@ -183,14 +193,6 @@ export class AgyTranscribeProvider implements TranscribeProvider {
       segments,
     };
   }
-}
-
-function normalizeForMatch(text: string): string[] {
-  return text
-    .replace(/\u200C/g, ' ')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
 }
 
 /**
@@ -204,91 +206,36 @@ export function alignTranscriptToScript(
 ): CaptionWord[] {
   if (scriptSegments.length === 0) return [];
 
-  // Build ordered timeline intervals from transcript segments, falling back cleanly if counts differ
-  const validTranscript = [...transcriptSegments]
-    .filter((s) => s.endSec > s.startSec)
-    .sort((a, b) => a.startSec - b.startSec);
-
-  const segmentRanges: Array<{ startMs: number; endMs: number }> = [];
-
-  if (validTranscript.length === scriptSegments.length) {
-    for (const ts of validTranscript) {
-      segmentRanges.push({
-        startMs: Math.round(ts.startSec * 1000),
-        endMs: Math.round(ts.endSec * 1000),
-      });
-    }
-  } else if (validTranscript.length > 0) {
-    // Sequence-align cumulative word ratios over transcript word timeline
-    const trWordsTimed: Array<{ startMs: number; endMs: number }> = [];
-    for (const ts of validTranscript) {
-      const words = normalizeForMatch(ts.text);
-      const count = Math.max(1, words.length);
-      const startMs = ts.startSec * 1000;
-      const dur = Math.max(100, (ts.endSec - ts.startSec) * 1000);
-      for (let i = 0; i < count; i++) {
-        trWordsTimed.push({
-          startMs: startMs + (dur * i) / count,
-          endMs: startMs + (dur * (i + 1)) / count,
-        });
-      }
-    }
-
-    const scriptWordCounts = scriptSegments.map((s) => Math.max(1, s.text.trim().split(/\s+/).length));
-    const totalScriptWords = scriptWordCounts.reduce((a, b) => a + b, 0);
-    let cursor = 0;
-
-    for (let i = 0; i < scriptSegments.length; i++) {
-      const ratioStart = cursor / totalScriptWords;
-      cursor += scriptWordCounts[i];
-      const ratioEnd = cursor / totalScriptWords;
-      const idxStart = Math.min(trWordsTimed.length - 1, Math.floor(ratioStart * trWordsTimed.length));
-      const idxEnd = Math.min(
-        trWordsTimed.length - 1,
-        Math.max(idxStart, Math.ceil(ratioEnd * trWordsTimed.length) - 1)
-      );
-      segmentRanges.push({
-        startMs: Math.round(trWordsTimed[idxStart].startMs),
-        endMs: Math.round(trWordsTimed[idxEnd].endMs),
-      });
-    }
-  } else {
-    // Pure proportional fallback across totalDurationMs
-    const counts = scriptSegments.map((s) => Math.max(1, s.text.trim().split(/\s+/).length));
-    const total = counts.reduce((a, b) => a + b, 0);
-    let acc = 0;
-    for (const c of counts) {
-      const startMs = Math.round((acc / total) * totalDurationMs);
-      acc += c;
-      const endMs = Math.round((acc / total) * totalDurationMs);
-      segmentRanges.push({ startMs, endMs });
-    }
+  // A missing audio transcript used to silently produce a text-only timeline.
+  if (transcriptSegments.length !== scriptSegments.length) {
+    throw new Error('تعداد بخش‌های صوتی با متن هماهنگ نیست. دسترسی به فایل صدا را بررسی و تطبیق را تکرار کنید.');
   }
-
-  // Distribute word-level timestamps within each aligned segment by character weight
   const out: CaptionWord[] = [];
   for (let i = 0; i < scriptSegments.length; i++) {
     const seg = scriptSegments[i];
-    const range = segmentRanges[i];
+    const speech = transcriptSegments[i];
+    const range = { startMs: Math.round(speech.startSec * 1000), endMs: Math.round(speech.endSec * 1000) };
     const words = seg.text.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
 
+    if (!Array.isArray(speech.words) || speech.words.length !== words.length) {
+      throw new Error('تعداد زمان‌های کلمات در بخش ' + seg.id + ' با متن نمی‌خواند.');
+    }
     const emphasisSet = new Set((seg.emphasis ?? []).map((e) => e.trim()));
-    const weights = words.map((w) => Math.max(2, w.replace(/[^\p{L}\p{N}]/gu, '').length));
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    const segDuration = Math.max(words.length * 80, range.endMs - range.startMs);
-
-    let wAcc = 0;
     for (let j = 0; j < words.length; j++) {
-      const wStart = Math.round(range.startMs + (wAcc / totalWeight) * segDuration);
-      wAcc += weights[j];
-      const wEnd = Math.round(range.startMs + (wAcc / totalWeight) * segDuration);
+      const timing = speech.words[j];
+      const wStart = Math.round(timing?.start * 1000);
+      const wEnd = Math.round(timing?.end * 1000);
+      if (!Number.isFinite(wStart) || !Number.isFinite(wEnd) || wStart < (out.at(-1)?.endMs ?? 0)
+          || wEnd <= wStart || wEnd > totalDurationMs || wStart < range.startMs - 100 || wEnd > range.endMs + 100) {
+        throw new Error('زمان نامعتبر یا هم‌پوشان در بخش ' + seg.id + '، واژهٔ ' + (j + 1));
+      }
       const cleanWord = words[j].replace(/[،؛؟!.:«»"]/g, '');
       const isEmphasized = emphasisSet.has(words[j]) || emphasisSet.has(cleanWord);
       out.push({
         text: words[j],
         startMs: wStart,
-        endMs: Math.max(wStart + 40, wEnd),
+        endMs: wEnd,
         segmentId: seg.id,
         ...(isEmphasized ? { emphasis: true } : {}),
       });

@@ -816,7 +816,7 @@ export const SceneCalloutOverlay: React.FC<{
     <div
       style={{
         position: 'absolute',
-        top: 250,
+        top: REEL_LIMITS.top + 16,
         left: 64,
         right: 64,
         display: 'flex',

@@ -134,6 +134,7 @@ export const EpisodeWorkspacePage: React.FC<{
   const [coverDraft, setCoverDraft] = useState<CoverProps>(createDefaultCoverProps(undefined, 'قسمت جدید'));
   const [audioConfigDraft, setAudioConfigDraft] = useState<EpisodeAudioConfig>({ source: 'tts' });
   const [captionsDraft, setCaptionsDraft] = useState<CaptionWord[]>([]);
+  const loadedCaptions = React.useRef('');
   const [normalizedPreview, setNormalizedPreview] = useState<string | null>(null);
 
   const [generatingScript, setGeneratingScript] = useState(false);
@@ -208,7 +209,13 @@ export const EpisodeWorkspacePage: React.FC<{
         stylePrompt: d.brand.profile.audio.stylePrompt,
       }
     );
-    setCaptionsDraft(d.captions);
+    // Saving a style or receiving unrelated job events must not discard timing edits.
+    const firstLoad = !loadedCaptions.current;
+    const captionRevision = epId + ':' + d.artifacts.find(a => a.step === 'timestamps')?.id;
+    if (loadedCaptions.current !== captionRevision || resetWizardStep) {
+      loadedCaptions.current = captionRevision;
+      setCaptionsDraft(d.captions);
+    }
     setPublishedAtInput(d.episode.publishedAt ? d.episode.publishedAt.slice(0, 16) : '');
     setPostUrlInput(d.episode.postUrl ?? '');
     setViewsInput(d.episode.manualMetrics?.views !== undefined ? String(d.episode.manualMetrics.views) : '');
@@ -218,7 +225,7 @@ export const EpisodeWorkspacePage: React.FC<{
     setSavesInput(d.episode.manualMetrics?.saves !== undefined ? String(d.episode.manualMetrics.saves) : '');
     setMetricsNotes(d.episode.manualMetrics?.notes ?? '');
 
-    if (resetWizardStep) {
+    if (resetWizardStep || firstLoad) {
       setPkgResult(null);
       setNormalizedPreview(null);
       setActiveStep(detectInitialStep(d));

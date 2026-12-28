@@ -1,3 +1,4 @@
+import { faceScans } from '../services/face-placement.js';
 import { checkBudget, estimateShot, memory } from '../services/brand-memory.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import {
 import {
   CaptionWord,
   CaptionWordSchema,
+  EpisodeCaptionsSchema,
   Shot,
   buildVideoProps,
   computeAudioInputHash,
@@ -602,10 +604,12 @@ export class JobQueue {
       const assetArtifacts = this.ctx.artifactsRepo.listCurrentByStep(episode.id, 'assets');
       const assetMap: Record<string, string> = {};
       const assetSha256s: Record<string, string> = {};
+      const assetDurations: Record<string, number> = {};
       for (const art of assetArtifacts) {
         if (art.shotKey) {
           assetMap[art.shotKey] = art.storageKey;
           assetSha256s[art.shotKey] = art.sha256;
+          if (art.durationMs) assetDurations[art.shotKey] = art.durationMs;
         }
       }
 
@@ -618,6 +622,9 @@ export class JobQueue {
         brand: brand.profile,
         captions,
         assetMap,
+        assetDurations,
+        faceScans: await faceScans(this.ctx, episode.id, script, assetArtifacts, true),
+        captionSettings: EpisodeCaptionsSchema.parse(this.ctx.settingsRepo.get('captions:' + episode.id, {})),
         audio: {
           narrationKey: audioArtifact.storageKey,
           duckDb: brand.profile.video.music.duckDb,

@@ -1,8 +1,10 @@
+import { chooseCaptionPosition } from './quality.js';
 import { z } from 'zod';
 import {
   BrandCoverSchema,
   BrandProfile,
   CaptionPositionSchema,
+  CaptionControls,
   CaptionStyleSchema,
   CoverTemplateIdSchema,
   VideoFormatIdSchema,
@@ -41,9 +43,24 @@ export const CaptionWordSchema = z.object({
   endMs: z.number().nonnegative(),
   segmentId: z.string().min(1),
   emphasis: z.boolean().optional(),
+  pageBreakAfter: z.boolean().optional(),
 });
 
 export type CaptionWord = z.infer<typeof CaptionWordSchema>;
+
+export const EpisodeCaptionsSchema = z.object({
+  ...CaptionControls,
+  position: CaptionPositionSchema.optional(),
+  style: CaptionStyleSchema.optional(),
+  scenePositions: z.record(z.string().min(1), CaptionPositionSchema).optional(),
+}).strict();
+export type EpisodeCaptions = z.infer<typeof EpisodeCaptionsSchema>;
+
+const FaceScanSchema = z.object({
+  status: z.enum(['pending', 'done', 'failed']),
+  bands: z.array(z.object({ top: z.number(), bottom: z.number() })),
+});
+export type FaceScan = z.infer<typeof FaceScanSchema>;
 
 export const VideoSceneSchema = z.object({
   id: z.string().min(1),
@@ -51,6 +68,9 @@ export const VideoSceneSchema = z.object({
   startMs: z.number().nonnegative(),
   endMs: z.number().positive(),
   assetKey: z.string().optional(),
+  playbackRate: z.number().positive().optional(),
+  faceScan: FaceScanSchema.optional(),
+  captionPosition: CaptionPositionSchema.optional(),
   text: z.string().optional(),
   overlayBadge: z.string().optional(),
   motion: StillMotionSchema.optional(),
@@ -71,6 +91,7 @@ export const VideoPropsSchema = z.object({
     displayFont: z.string().min(1),
     bodyFont: z.string().min(1),
     captions: z.object({
+      ...CaptionControls,
       style: CaptionStyleSchema,
       position: CaptionPositionSchema,
       font: z.string().min(1),
@@ -110,6 +131,9 @@ export function buildVideoProps(params: {
   brand: BrandProfile;
   captions: CaptionWord[];
   assetMap: Record<string, string>;
+  faceScans?: Record<string, FaceScan>;
+  assetDurations?: Record<string, number>;
+  captionSettings?: EpisodeCaptions;
   audio: VideoProps['audio'];
   narrationDurationMs: number;
   tailMs?: number;
@@ -150,22 +174,35 @@ export function buildVideoProps(params: {
     return ts !== undefined ? Math.round(ts) : Math.round(idx * fallbackStepMs);
   });
 
+  const captionStyle = { ...brand.video.captions, ...params.captionSettings };
   const scenes: VideoScene[] = script.scenes.map((scene, idx) => {
     const startMs = rawStarts[idx];
     const nextStart = idx < script.scenes.length - 1 ? rawStarts[idx + 1] : durationMs;
     const endMs = Math.max(startMs + 100, nextStart);
     const assetKey = scene.shotKey ? assetMap[scene.shotKey] : undefined;
+    const clipMs = scene.kind === 'clip' && scene.shotKey
+      ? params.assetDurations?.[scene.shotKey] : undefined;
+    // A corrected speech boundary may extend beyond the original muted clip.
+    const sceneMs = endMs - startMs;
     if ((scene.kind === 'clip' || scene.kind === 'still') && !assetKey && !allowMissingAssets) {
       throw new Error(`Missing asset in assetMap for shotKey "${scene.shotKey}" (scene "${scene.id}")`);
     }
+    const faceScan = scene.shotKey ? params.faceScans?.[scene.shotKey] : undefined;
+    const overlayBadge = scene.overlayBadge ?? scene.decoupage?.overlayNote;
+    const automatic = faceScan?.bands.length
+      ? chooseCaptionPosition({ kind: scene.kind, faceScan, overlayBadge }, captionStyle, format === 'ListicleReel')
+      : undefined;
     return {
       id: scene.id,
       kind: scene.kind,
       startMs,
       endMs,
       assetKey,
+      ...(clipMs && clipMs < sceneMs ? { playbackRate: clipMs / sceneMs } : {}),
+      faceScan,
+      captionPosition: params.captionSettings?.scenePositions?.[scene.id] ?? automatic,
       text: scene.onScreenText,
-      overlayBadge: scene.overlayBadge ?? scene.decoupage?.overlayNote,
+      overlayBadge,
       motion: scene.motion,
       motionGraphic: scene.motionGraphic,
       alternateLayout: scene.alternateLayout,
@@ -182,7 +219,7 @@ export function buildVideoProps(params: {
       colors: { ...brand.cover.colors },
       displayFont: brand.cover.displayFont,
       bodyFont: brand.cover.bodyFont,
-      captions: brand.video.captions,
+      captions: captionStyle,
       motionPreset: brand.video.motionPreset,
       transitions: brand.video.transitions,
       handle: brand.identity.handle,

@@ -460,12 +460,15 @@ export class EpisodesRepository {
       `limit:${episodeId}`,
       `qa:${episodeId}`,
       `review:${episodeId}`,
+      `captions:${episodeId}`,
       `reviewShot:${episodeId}`,
       `gdrive:episode:${episodeId}`,
       ...epJobs.map((j) => `layout:${j.id}`),
     ];
     this.db.delete(settings).where(inArray(settings.key, keysToDelete)).run();
     this.db.delete(settings).where(like(settings.key, `storyboard:${episodeId}:%`)).run();
+
+    this.db.delete(settings).where(like(settings.key, `faces:${episodeId}:%`)).run();
 
     // Remove episode files on disk.
     if (brand) {
